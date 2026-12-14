@@ -1,490 +1,604 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Aurora Nova: Bulletproof Edition</title>
-    <style>
-        /* === БАЗОВЫЕ НАСТРОЙКИ === */
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            -webkit-tap-highlight-color: transparent;
-            font-family: 'Segoe UI', Roboto, Helvetica, sans-serif;
-        }
-
-        body {
-            background-color: #0f0c29;
-            color: #fff;
-            min-height: 100vh;
-            overflow-x: hidden;
-            background: linear-gradient(-45deg, #0f0c29, #302b63, #24243e, #1a1a2e);
-            background-size: 400% 400%;
-            animation: gradientBG 15s ease infinite;
-            touch-action: manipulation; /* Запрет зума на телефоне */
-        }
-
-        @keyframes gradientBG {
-            0% { background-position: 0% 50%; }
-            50% { background-position: 100% 50%; }
-            100% { background-position: 0% 50%; }
-        }
-
-        /* === ИНТЕРФЕЙС === */
-        .top-bar {
-            display: flex;
-            justify-content: flex-end;
-            padding: 15px;
-            gap: 10px;
-        }
-
-        .lang-btn {
-            background: rgba(255, 255, 255, 0.1);
-            border: 1px solid rgba(255, 255, 255, 0.3);
-            color: white;
-            padding: 8px 15px;
-            border-radius: 20px;
-            cursor: pointer;
-            font-weight: bold;
-            transition: 0.2s;
-        }
-
-        .lang-btn.active {
-            background: #ff79c6;
-            border-color: #ff79c6;
-            box-shadow: 0 0 10px #ff79c6;
-        }
-
-        .main-container {
-            display: flex;
-            flex-wrap: wrap;
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 10px;
-            gap: 20px;
-        }
-
-        .panel {
-            background: rgba(20, 20, 35, 0.7);
-            backdrop-filter: blur(10px);
-            -webkit-backdrop-filter: blur(10px);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 20px;
-            padding: 20px;
-            flex: 1 1 300px; /* Адаптивность: панели сжимаются и переносятся */
-            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-        }
-
-        /* === ЛЕВАЯ ПАНЕЛЬ (ИГРА) === */
-        .game-panel {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            text-align: center;
-            min-width: 300px;
-        }
-
-        h1 {
-            color: #ff79c6;
-            font-size: 2.2rem;
-            text-shadow: 0 0 10px rgba(255, 121, 198, 0.6);
-            margin-bottom: 5px;
-        }
-
-        .level-box {
-            background: linear-gradient(90deg, #bd93f9, #ff79c6);
-            padding: 5px 15px;
-            border-radius: 10px;
-            font-size: 0.9rem;
-            font-weight: bold;
-            margin-bottom: 20px;
-        }
-
-        .score-box {
-            margin-bottom: 30px;
-        }
-
-        #score {
-            font-size: 4rem;
-            font-weight: 900;
-            color: #50fa7b;
-            line-height: 1;
-            text-shadow: 0 0 15px rgba(80, 250, 123, 0.4);
-        }
-
-        #bps {
-            color: #bd93f9;
-            font-size: 1.2rem;
-            font-weight: bold;
-            margin-top: 5px;
-        }
-
-        .main-btn {
-            width: 200px;
-            height: 200px;
-            border-radius: 50%;
-            background: radial-gradient(circle, #ff79c6, #bd93f9);
-            border: none;
-            font-size: 6rem;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            cursor: pointer;
-            user-select: none;
-            box-shadow: 0 10px 40px rgba(0,0,0,0.5), inset 0 0 20px rgba(255,255,255,0.4);
-            transition: transform 0.05s;
-            position: relative;
-        }
-
-        .main-btn:active {
-            transform: scale(0.9);
-        }
-
-        .reset-btn {
-            background: transparent;
-            border: none;
-            color: #888;
-            text-decoration: underline;
-            margin-top: 25px;
-            cursor: pointer;
-            padding: 10px;
-        }
-
-        /* === ПРАВАЯ ПАНЕЛЬ (МАГАЗИН И ТОП) === */
-        .side-panel {
-            display: flex;
-            flex-direction: column;
-            gap: 20px;
-            min-width: 300px;
-        }
-
-        h2 {
-            font-size: 1.3rem;
-            border-bottom: 2px solid rgba(255,255,255,0.1);
-            padding-bottom: 10px;
-            margin-bottom: 15px;
-        }
-
-        .shop-item {
-            display: flex;
-            align-items: center;
-            background: rgba(0,0,0,0.3);
-            border: 1px solid rgba(255,255,255,0.05);
-            padding: 10px;
-            border-radius: 12px;
-            margin-bottom: 10px;
-        }
-
-        .shop-icon { font-size: 2rem; margin-right: 15px; }
-        .shop-info { flex: 1; }
-        .shop-name { font-weight: bold; }
-        .shop-desc { font-size: 0.8rem; color: #50fa7b; }
-        
-        .buy-btn {
-            background: #ff79c6;
-            border: none;
-            color: white;
-            padding: 8px 12px;
-            border-radius: 8px;
-            font-weight: bold;
-            cursor: pointer;
-            min-width: 80px;
-            text-align: center;
-        }
-        .buy-btn:disabled { background: #444; color: #888; cursor: not-allowed; }
-        .buy-btn span { display: block; font-size: 0.75rem; font-weight: normal; }
-
-        .lb-row {
-            display: flex;
-            padding: 8px;
-            border-bottom: 1px solid rgba(255,255,255,0.05);
-            align-items: center;
-        }
-        .lb-row.me { background: rgba(255,121,198,0.2); border-radius: 8px; font-weight: bold; }
-        .lb-rank { width: 30px; color: #aaa; }
-        .lb-name { flex: 1; }
-        .lb-score { color: #50fa7b; font-family: monospace; font-size: 1.1rem; }
-
-        /* === ЭФФЕКТЫ === */
-        .particle {
-            position: fixed;
-            pointer-events: none;
-            font-size: 1.5rem;
-            color: #ff79c6;
-            font-weight: bold;
-            animation: floatUp 0.8s ease-out forwards;
-            z-index: 1000;
-        }
-        @keyframes floatUp {
-            0% { transform: translate(-50%, -50%) scale(0.5); opacity: 1; }
-            100% { transform: translate(-50%, -100px) scale(1.5); opacity: 0; }
-        }
-    </style>
+<meta charset="utf-8">
+<title>Остров 8K — Skatepark & M-Scooter</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  :root {
+    --ov: rgba(6, 16, 28, 0.82);
+    --tx: #ffffff;
+    --bt: #f5b82e;
+    --bt-tx: #2a1c00;
+  }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #06121c;
+    overflow: hidden;
+    touch-action: none;
+    font-family: system-ui, -apple-system, sans-serif;
+    color: var(--tx);
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  #ov {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: var(--ov);
+    backdrop-filter: blur(10px);
+    text-align: center;
+    padding: 24px;
+    z-index: 10;
+    line-height: 1.5;
+  }
+  #ov h1 { margin: 0 0 10px; font-size: 2.2rem; }
+  #ov p { margin: 4px 0; max-width: 460px; opacity: 0.94; font-size: 0.95rem; }
+  #go {
+    margin-top: 20px;
+    padding: 15px 48px;
+    font-size: 1.15rem;
+    font-weight: 700;
+    border: 0;
+    border-radius: 30px;
+    background: var(--bt);
+    color: var(--bt-tx);
+    cursor: pointer;
+    box-shadow: 0 6px 24px rgba(245, 184, 46, 0.45);
+  }
+  #joy {
+    position: fixed;
+    left: calc(26px + env(safe-area-inset-left, 0px));
+    bottom: calc(36px + env(safe-area-inset-bottom, 0px));
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.16);
+    border: 2px solid rgba(255, 255, 255, 0.45);
+    display: none;
+    z-index: 5;
+  }
+  #stick {
+    position: absolute;
+    left: 35px;
+    top: 35px;
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.75);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  }
+  .touch #joy { display: block; }
+  #ride {
+    position: fixed;
+    right: calc(22px + env(safe-area-inset-right, 0px));
+    bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+    padding: 14px 22px;
+    font-size: 1rem;
+    font-weight: 700;
+    border: 0;
+    border-radius: 28px;
+    background: var(--bt);
+    color: var(--bt-tx);
+    display: none;
+    z-index: 6;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+    cursor: pointer;
+  }
+  #hud {
+    position: fixed;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-shadow: 0 1px 4px #000;
+    pointer-events: none;
+    z-index: 5;
+    background: rgba(0, 0, 0, 0.45);
+    padding: 5px 12px;
+    border-radius: 14px;
+  }
+  #msg {
+    position: fixed;
+    top: 22%;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 1.9rem;
+    font-weight: 800;
+    text-shadow: 0 3px 12px #000;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s;
+    z-index: 6;
+  }
+  #tricks {
+    position: fixed;
+    right: calc(20px + env(safe-area-inset-right, 0px));
+    bottom: calc(114px + env(safe-area-inset-bottom, 0px));
+    display: none;
+    grid-template-columns: repeat(2, 66px);
+    gap: 10px;
+    z-index: 6;
+  }
+  #tricks button {
+    height: 66px;
+    border: 2px solid rgba(255, 255, 255, 0.5);
+    border-radius: 50%;
+    background: rgba(15, 28, 42, 0.68);
+    backdrop-filter: blur(4px);
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 0.08s, background 0.08s;
+  }
+  #tricks button:active, #tricks button.act {
+    transform: scale(0.9);
+    background: rgba(245, 184, 46, 0.92);
+    color: #2a1c00;
+  }
+  #hint {
+    position: fixed;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 0.82rem;
+    text-shadow: 0 1px 3px #000;
+    pointer-events: none;
+    opacity: 0.9;
+    z-index: 5;
+  }
+</style>
 </head>
 <body>
 
-    <div class="top-bar">
-        <button class="lang-btn" id="lang-ru" onclick="setLang('ru')">RU</button>
-        <button class="lang-btn" id="lang-en" onclick="setLang('en')">EN</button>
-        <button class="lang-btn" id="lang-es" onclick="setLang('es')">ES</button>
-    </div>
+<div id="ov">
+  <h1>🏝️ Остров 8K · Скейт-парк</h1>
+  <p>Огромный тропический остров, бетонный скейт-парк с реальной физикой вылетов, детальный <b>M-Scooter</b> и здание с золотым куполом.</p>
+  <p><b>ПК:</b> W A S D / стрелки — ходьба, Shift — ускорение, мышь — осмотр (клик по экрану).</p>
+  <p><b>Телефон:</b> джойстик слева — ходьба, свайп справа — осмотр.</p>
+  <p><b>Скутер:</b> E (или кнопка) — сесть/слезть, Пробел — прыжок, в воздухе: Q — спин, F — сальто, C — тейлвип.</p>
+  <button id="go">Играть</button>
+</div>
 
-    <div class="main-container">
-        
-        <div class="panel game-panel">
-            <h1>Aurora Nova</h1>
-            <div class="level-box"><span id="txt-lvl">Уровень</span>: <span id="ui-lvl">1</span></div>
-            
-            <div class="score-box">
-                <div id="score">0</div>
-                <div style="color: #aaa; font-size: 0.9rem;" id="txt-collected">UwU собрано</div>
-                <div id="bps">0 <span id="txt-sec">UwU/сек</span></div>
-            </div>
+<div id="joy"><div id="stick"></div></div>
+<button id="ride">🛵 Сесть (E)</button>
+<div id="hint"></div>
+<div id="hud">🌐 Онлайн: 1</div>
+<div id="msg"></div>
+<div id="tricks">
+  <button data-k="Space">⤴<br>Прыжок</button>
+  <button data-k="KeyQ">🌀<br>Спин</button>
+  <button data-k="KeyF">🔄<br>Сальто</button>
+  <button data-k="KeyC">💫<br>Вайп</button>
+</div>
 
-            <button class="main-btn" id="click-btn">🐾</button>
-
-            <button class="reset-btn" id="txt-reset" onclick="hardReset()">Сбросить прогресс</button>
-        </div>
-
-        <div class="panel side-panel">
-            <div>
-                <h2 id="txt-shop">🛒 Магазин</h2>
-                <div id="shop-list"></div>
-            </div>
-
-            <div>
-                <h2 id="txt-top">🏆 Топ Суетологов</h2>
-                <div id="leaderboard"></div>
-            </div>
-        </div>
-
-    </div>
-
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
 <script>
-    // === 1. СЛОВАРЬ (ЯЗЫКИ) ===
-    const i18n = {
-        ru: {
-            lvl: "Уровень", col: "UwU собрано", sec: "UwU/сек", reset: "Сбросить прогресс",
-            shop: "🛒 Магазин", top: "🏆 Топ Игроков", me: "Ты",
-            u1: "Лисичка", u2: "Энергетик", u3: "Завод", u4: "Кибер-Лапа",
-            d1: "+1 UwU/с", d2: "+10 UwU/с", d3: "+100 UwU/с", d4: "+1000 UwU/с"
-        },
-        en: {
-            lvl: "Level", col: "UwU Collected", sec: "UwU/sec", reset: "Reset Progress",
-            shop: "🛒 Shop", top: "🏆 Leaderboard", me: "You",
-            u1: "Fox", u2: "Energy Drink", u3: "Factory", u4: "Cyber-Paw",
-            d1: "+1 UwU/s", d2: "+10 UwU/s", d3: "+100 UwU/s", d4: "+1000 UwU/s"
-        },
-        es: {
-            lvl: "Nivel", col: "UwU Recolectado", sec: "UwU/seg", reset: "Reiniciar",
-            shop: "🛒 Tienda", top: "🏆 Clasificación", me: "Tú",
-            u1: "Zorro", u2: "Bebida", u3: "Fábrica", u4: "Ciber-Pata",
-            d1: "+1 UwU/s", d2: "+10 UwU/s", d3: "+100 UwU/s", d4: "+1000 UwU/s"
-        }
-    };
+window.onload = function () {
+  const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+  if (isTouch) document.body.classList.add('touch');
 
-    // Проверяем сохраненный язык (защита от ошибок)
-    let validLangs = ['ru', 'en', 'es'];
-    let savedLang = localStorage.getItem('uwuLangSafe');
-    let currentLang = validLangs.includes(savedLang) ? savedLang : 'ru';
+  // --- Рендерер (сочная картинка без засветов) ---
+  const R = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  R.shadowMap.enabled = true;
+  R.shadowMap.type = THREE.PCFSoftShadowMap;
+  R.toneMapping = THREE.ACESFilmicToneMapping;
+  R.toneMappingExposure = 0.85;
+  R.outputEncoding = THREE.sRGBEncoding;
+  document.body.appendChild(R.domElement);
 
-    // === 2. БАЗА ДАННЫХ ИГРЫ ===
-    const upgradesDB = [
-        { id: 1, icon: '🦊', basePrice: 15, bps: 1, nameKey: 'u1', descKey: 'd1' },
-        { id: 2, icon: '⚡', basePrice: 150, bps: 10, nameKey: 'u2', descKey: 'd2' },
-        { id: 3, icon: '🏭', basePrice: 1500, bps: 100, nameKey: 'u3', descKey: 'd3' },
-        { id: 4, icon: '🤖', basePrice: 20000, bps: 1000, nameKey: 'u4', descKey: 'd4' }
-    ];
+  const scene = new THREE.Scene();
+  const FOG = 0x7ab8e0;
+  scene.fog = new THREE.Fog(FOG, 170, 750);
 
-    let state = {
-        score: 0,
-        counts: { 1: 0, 2: 0, 3: 0, 4: 0 },
-        botScores: [50000, 10000, 2000, 500]
-    };
+  const cam = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 1500);
+  cam.rotation.order = 'YXZ';
 
-    // Высчитываем BPS на основе покупок
-    function getCalculatedBps() {
-        let total = 0;
-        upgradesDB.forEach(u => { total += u.bps * state.counts[u.id]; });
-        return total;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const sm = (a, b, x) => {
+    x = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return x * x * (3 - 2 * x);
+  };
+  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+
+  function cv(w, h, f, rep) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    f(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 16;
+    if (rep) t.repeat.set(rep[0], rep[1]);
+    return t;
+  }
+
+  // --- Небо, 3D-облака и сбалансированное отражение ---
+  const skyTex = cv(1024, 512, (g, w, h) => {
+    const q = g.createLinearGradient(0, 0, 0, h);
+    q.addColorStop(0.0, '#072e6e');
+    q.addColorStop(0.28, '#1759b0');
+    q.addColorStop(0.46, '#58a3db');
+    q.addColorStop(0.5, '#7ab8e0');
+    q.addColorStop(1.0, '#7ab8e0');
+    g.fillStyle = q;
+    g.fillRect(0, 0, w, h);
+
+    for (let i = 0; i < 160; i++) {
+      const x = Math.random() * w;
+      const y = h * rnd(0.14, 0.44);
+      const r = rnd(28, 76);
+      for (let j = 0; j < 7; j++) {
+        const a = x + rnd(-r, r) * 1.6;
+        const b = y + rnd(-r, r) * 0.22;
+        const s = rnd(r * 0.4, r);
+        const rg = g.createRadialGradient(a, b, 0, a, b, s);
+        rg.addColorStop(0, 'rgba(255,255,255,0.42)');
+        rg.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = rg;
+        g.fillRect(a - s, b - s, s * 2, s * 2);
+      }
     }
+  });
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(750, 32, 20),
+    new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, map: skyTex })
+  );
+  scene.add(sky);
 
-    // Высчитываем цену
-    function getPrice(id) {
-        let base = upgradesDB.find(u => u.id === id).basePrice;
-        return Math.floor(base * Math.pow(1.15, state.counts[id]));
+  try {
+    const pmrem = new THREE.PMREMGenerator(R);
+    const envScene = new THREE.Scene();
+    envScene.add(new THREE.Mesh(
+      new THREE.SphereGeometry(50, 16, 12),
+      new THREE.MeshBasicMaterial({ side: THREE.BackSide, map: skyTex })
+    ));
+    scene.environment = pmrem.fromScene(envScene).texture;
+    pmrem.dispose();
+  } catch (e) {}
+
+  const clouds = [];
+  const cloudMat = new THREE.MeshLambertMaterial({ color: 0xf7fbff, transparent: true, opacity: 0.88 });
+  const cloudGeo = new THREE.DodecahedronGeometry(1, 1);
+  for (let i = 0; i < 30; i++) {
+    const cg = new THREE.Group();
+    const puffs = 3 + ((Math.random() * 4) | 0);
+    for (let j = 0; j < puffs; j++) {
+      const m = new THREE.Mesh(cloudGeo, cloudMat);
+      m.position.set(rnd(-7, 7), rnd(-1.5, 2), rnd(-4, 4));
+      m.scale.set(rnd(5, 11), rnd(2.5, 5), rnd(4, 9));
+      cg.add(m);
     }
+    cg.position.set(rnd(-320, 320), rnd(55, 95), rnd(-320, 320));
+    scene.add(cg);
+    clouds.push({ g: cg, sp: rnd(0.8, 2.2) });
+  }
 
-    // === 3. СОХРАНЕНИЕ И ЗАГРУЗКА (СУПЕРБЕЗОПАСНАЯ) ===
-    function loadGame() {
-        try {
-            let saved = localStorage.getItem('uwuSafeSave_v2');
-            if (saved) {
-                let parsed = JSON.parse(saved);
-                // Проверяем, что сохранение не битое
-                if (typeof parsed.score === 'number' && parsed.counts) {
-                    state.score = parsed.score;
-                    state.counts = Object.assign(state.counts, parsed.counts);
-                    if (parsed.botScores) state.botScores = parsed.botScores;
-                }
-            }
-        } catch (e) {
-            console.log("Сохранение было сломано, начинаем заново.");
-            localStorage.removeItem('uwuSafeSave_v2');
-        }
+  const sunSprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: cv(128, 128, (g, w, h) => {
+        const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+        r.addColorStop(0, 'rgba(255,250,230,1)');
+        r.addColorStop(0.16, 'rgba(255,235,180,0.8)');
+        r.addColorStop(0.45, 'rgba(255,205,120,0.2)');
+        r.addColorStop(1, 'rgba(255,200,110,0)');
+        g.fillStyle = r;
+        g.fillRect(0, 0, w, h);
+      }),
+      fog: false,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
+  sunSprite.scale.set(220, 220, 1);
+  scene.add(sunSprite);
+
+  // Сочный сбалансированный свет без засветов
+  scene.add(new THREE.HemisphereLight(0x88c4f4, 0x6b5432, 0.72));
+  const sun = new THREE.DirectionalLight(0xffe6ba, 1.15);
+  const SOFF = new THREE.Vector3(105, 130, 65);
+  sun.castShadow = true;
+  const shadowSz = isTouch ? 2048 : 4096;
+  sun.shadow.mapSize.set(shadowSz, shadowSz);
+  Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 10, far: 360 });
+  sun.shadow.bias = -0.0004;
+  scene.add(sun, sun.target);
+
+  // --- Огромный остров ---
+  const BH = 2.6;
+  const nz = (x, z) =>
+    Math.sin(x * 0.05 + Math.sin(z * 0.09) * 1.7) * 0.5 +
+    Math.sin(z * 0.045 - x * 0.035 + 1.3) * 0.5 +
+    Math.sin(x * 0.22 + z * 0.19) * 0.18 +
+    Math.sin(x * 0.55 - z * 0.5) * 0.06;
+
+  function H(x, z) {
+    const d = Math.hypot(x, z);
+    const t = 1 - d / 210;
+    let h = Math.min(4.0, t * 8.5 - 0.8);
+    h += nz(x, z) * (h > -0.3 ? 1.2 : 0.3);
+    const f1 = 1 - sm(13, 25, d);
+    h = h * (1 - f1) + BH * f1;
+    const ds = Math.hypot(x - 48, z - 22);
+    const f2 = 1 - sm(22, 34, ds);
+    h = h * (1 - f2) + BH * f2;
+    return Math.max(-5.0, h);
+  }
+
+  const tg = new THREE.PlaneGeometry(460, 460, 340, 340);
+  tg.rotateX(-Math.PI / 2);
+  const pp = tg.attributes.position;
+  const col = new Float32Array(pp.count * 3);
+  for (let i = 0; i < pp.count; i++) {
+    const x = pp.getX(i), z = pp.getZ(i), h = H(x, z);
+    pp.setY(i, h);
+    const n = nz(x * 1.5, z * 1.5);
+    let c = mix([0.42, 0.34, 0.22], [0.82, 0.70, 0.45], sm(-0.2, 0.35, h));
+    c = mix(c, mix([0.18, 0.48, 0.12], [0.11, 0.34, 0.08], sm(-0.5, 0.5, n)), sm(0.9 + n * 0.25, 1.7 + n * 0.25, h));
+    const j = (Math.random() - 0.5) * 0.04;
+    col.set([c[0] + j, c[1] + j, c[2] + j], i * 3);
+  }
+  tg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  tg.computeVertexNormals();
+
+  // Детализированная текстура земли/песка 512x512
+  const detailTex = cv(512, 512, (g, w, h) => {
+    g.fillStyle = '#dcdcdc';
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 16000; i++) {
+      const v = 165 + ((Math.random() * 85) | 0);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
     }
+  }, [160, 160]);
 
-    function saveGame() {
-        try { localStorage.setItem('uwuSafeSave_v2', JSON.stringify(state)); } catch (e) {}
+  const terrain = new THREE.Mesh(
+    tg,
+    new THREE.MeshLambertMaterial({ vertexColors: true, map: detailTex })
+  );
+  terrain.receiveShadow = true;
+  scene.add(terrain);
+
+  // --- Вода ---
+  const NM = (() => {
+    const S = 256, c = document.createElement('canvas');
+    c.width = c.height = S;
+    const g = c.getContext('2d'), im = g.createImageData(S, S), a = 6.283 / S;
+    const hf = (x, y) =>
+      Math.sin(x * a * 3 + Math.sin(y * a * 2) * 1.5) +
+      Math.sin(y * a * 4 - x * a * 2) * 0.7 +
+      Math.sin((x + y) * a * 7) * 0.35 +
+      Math.sin((x - y) * a * 11) * 0.2;
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const dx = hf(x + 1, y) - hf(x - 1, y);
+        const dy = hf(x, y + 1) - hf(x, y - 1);
+        const l = Math.hypot(dx, dy, 0.8), i = (y * S + x) * 4;
+        im.data[i] = 128 - (dx / l) * 127;
+        im.data[i + 1] = 128 - (dy / l) * 127;
+        im.data[i + 2] = (0.8 / l) * 127 + 128;
+        im.data[i + 3] = 255;
+      }
     }
+    g.putImageData(im, 0, 0);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(120, 120);
+    return t;
+  })();
 
-    function hardReset() {
-        if (confirm("Точно удалить всё? / Are you sure?")) {
-            localStorage.removeItem('uwuSafeSave_v2');
-            location.reload();
-        }
+  const wg = new THREE.PlaneGeometry(600, 600, 240, 240).rotateX(-Math.PI / 2);
+  const wp = wg.attributes.position, wc = new Float32Array(wp.count * 3);
+  for (let i = 0; i < wp.count; i++) {
+    const d = -H(wp.getX(i), wp.getZ(i));
+    const t = sm(0, 7, d);
+    const f = 1 - sm(0, 0.45, d);
+    wc.set(mix(mix([0.15, 0.72, 0.70], [0.03, 0.30, 0.52], t), [0.92, 0.98, 1], f * 0.72), i * 3);
+  }
+  wg.setAttribute('color', new THREE.BufferAttribute(wc, 3));
+  const water = new THREE.Mesh(
+    wg,
+    new THREE.MeshPhongMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.9,
+      normalMap: NM,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      specular: 0xdff6ff,
+      shininess: 140
+    })
+  );
+  water.position.y = -0.05;
+  scene.add(water);
+
+  const farWater = new THREE.Mesh(
+    new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2),
+    new THREE.MeshPhongMaterial({
+      color: 0x083b63,
+      specular: 0x77aadd,
+      shininess: 100,
+      normalMap: NM
+    })
+  );
+  farWater.position.y = -0.2;
+  scene.add(farWater);
+
+  // --- Скейт-парк (x: 48, z: 22) ---
+  const skateSurfaces = [];
+  const concreteTex = cv(512, 512, (g, w, h) => {
+    g.fillStyle = '#8b9198';
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 14000; i++) {
+      const v = 120 + ((Math.random() * 50) | 0);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
     }
+    g.strokeStyle = 'rgba(45,50,55,0.28)';
+    g.lineWidth = 3;
+    g.strokeRect(0, 0, w, h);
+  }, [8, 8]);
+  const concreteMat = new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.85, metalness: 0.05 });
+  const copingMat = new THREE.MeshStandardMaterial({ color: 0xc8ced6, roughness: 0.25, metalness: 0.85 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0x42b832, roughness: 0.45, metalness: 0.15 });
 
-    // === 4. ОБНОВЛЕНИЕ ИНТЕРФЕЙСА ===
-    function updateUI() {
-        document.getElementById('score').innerText = Math.floor(state.score).toLocaleString();
-        document.getElementById('bps').innerHTML = `${getCalculatedBps().toLocaleString()} <span id="txt-sec">${i18n[currentLang].sec}</span>`;
-        document.getElementById('ui-lvl').innerText = Math.max(1, Math.floor(Math.log10(state.score + 1)) + 1);
+  const spPad = new THREE.Mesh(new THREE.BoxGeometry(44, 0.2, 44), concreteMat);
+  spPad.position.set(48, BH + 0.05, 22);
+  spPad.receiveShadow = true;
+  scene.add(spPad);
+  const SPY = BH + 0.15;
+  skateSurfaces.push({ x0: 26, x1: 70, z0: 0, z1: 44, h: () => SPY });
 
-        // Обновляем кнопки в магазине
-        upgradesDB.forEach(u => {
-            let btn = document.getElementById(`buy-${u.id}`);
-            if (btn) btn.disabled = state.score < getPrice(u.id);
-        });
+  function addRamp(cx, cz, w, l, h, dir) {
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.lineTo(l, 0);
+    shape.lineTo(l, h);
+    shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false });
+    geo.translate(-l / 2, 0, -w / 2);
+    const m = new THREE.Mesh(geo, concreteMat);
+    m.castShadow = m.receiveShadow = true;
+
+    if (dir === 'E') m.rotation.y = 0;
+    if (dir === 'W') m.rotation.y = Math.PI;
+    if (dir === 'N') m.rotation.y = Math.PI / 2;
+    if (dir === 'S') m.rotation.y = -Math.PI / 2;
+
+    m.position.set(cx, SPY, cz);
+    scene.add(m);
+
+    const cope = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, w, 12), copingMat);
+    if (dir === 'E' || dir === 'W') {
+      cope.rotation.x = Math.PI / 2;
+      cope.position.set(cx + (dir === 'E' ? l / 2 : -l / 2), SPY + h, cz);
+      skateSurfaces.push({
+        x0: cx - l / 2, x1: cx + l / 2, z0: cz - w / 2, z1: cz + w / 2,
+        h: (x) => SPY + h * (dir === 'E' ? (x - (cx - l / 2)) / l : ((cx + l / 2) - x) / l)
+      });
+    } else {
+      cope.rotation.z = Math.PI / 2;
+      cope.position.set(cx, SPY + h, cz + (dir === 'S' ? l / 2 : -l / 2));
+      skateSurfaces.push({
+        x0: cx - w / 2, x1: cx + w / 2, z0: cz - l / 2, z1: cz + l / 2,
+        h: (_, z) => SPY + h * (dir === 'S' ? (z - (cz - l / 2)) / l : ((cz + l / 2) - z) / l)
+      });
     }
+    scene.add(cope);
+  }
 
-    function renderShop() {
-        let html = '';
-        upgradesDB.forEach(u => {
-            let price = getPrice(u.id);
-            html += `
-                <div class="shop-item">
-                    <div class="shop-icon">${u.icon}</div>
-                    <div class="shop-info">
-                        <div class="shop-name">${i18n[currentLang][u.nameKey]}</div>
-                        <div class="shop-desc">${i18n[currentLang][u.descKey]}</div>
-                    </div>
-                    <button class="buy-btn" id="buy-${u.id}" onclick="buyItem(${u.id})">
-                        ${price.toLocaleString()} UwU
-                        <span>ЛВЛ ${state.counts[u.id]}</span>
-                    </button>
-                </div>
-            `;
-        });
-        document.getElementById('shop-list').innerHTML = html;
-        updateUI(); // Применяем доступность кнопок
+  function addBox(cx, cz, w, d, h) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), concreteMat);
+    m.position.set(cx, SPY + h / 2, cz);
+    m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.12, d + 0.06), accentMat);
+    trim.position.set(cx, SPY + h - 0.06, cz);
+    scene.add(trim);
+    skateSurfaces.push({ x0: cx - w / 2, x1: cx + w / 2, z0: cz - d / 2, z1: cz + d / 2, h: () => SPY + h });
+  }
+
+  addBox(48, 22, 6, 6, 1.3);
+  addRamp(48 - 5.5, 22, 6, 5, 1.3, 'E');
+  addRamp(48 + 5.5, 22, 6, 5, 1.3, 'W');
+  addRamp(48, 22 - 5.5, 6, 5, 1.3, 'S');
+  addRamp(48, 22 + 5.5, 6, 5, 1.3, 'N');
+
+  addRamp(65, 22, 16, 6, 2.4, 'E');
+  addBox(69, 22, 2, 16, 2.4);
+  addRamp(31, 22, 16, 6, 2.4, 'W');
+  addBox(27, 22, 2, 16, 2.4);
+
+  addRamp(48, 6, 10, 5.5, 1.9, 'N');
+  addBox(48, 2.2, 10, 2.2, 1.9);
+  addRamp(48, 38, 10, 5.5, 1.9, 'S');
+  addBox(48, 41.8, 10, 2.2, 1.9);
+
+  const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 8, 12).rotateZ(Math.PI / 2), copingMat);
+  rail.position.set(48, SPY + 0.55, 31);
+  rail.castShadow = true;
+  scene.add(rail);
+  for (const sx of [-3.5, 3.5]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.55, 8), copingMat);
+    leg.position.set(48 + sx, SPY + 0.275, 31);
+    scene.add(leg);
+  }
+
+  // --- Скалы ---
+  const rockMat = new THREE.MeshLambertMaterial({ color: 0x747168, flatShading: true });
+  for (let i = 0, n = 0; i < 600 && n < 60; i++) {
+    const a = rnd(0, 6.283), d = rnd(115, 200), x = Math.cos(a) * d, z = Math.sin(a) * d, h = H(x, z);
+    if (h < -0.6 || h > 1.3) continue;
+    n++;
+    const r = new THREE.Mesh(new THREE.DodecahedronGeometry(rnd(0.7, 2.2)), rockMat);
+    r.position.set(x, h, z);
+    r.scale.y = rnd(0.5, 0.9);
+    r.rotation.set(rnd(0, 3), rnd(0, 3), 0);
+    r.castShadow = r.receiveShadow = true;
+    scene.add(r);
+  }
+
+  // --- Густая трава (увеличено количество) ---
+  const gTex = cv(128, 128, (g, w, h) => {
+    for (let i = 0; i < 12; i++) {
+      const x = rnd(10, 118), l = rnd(50, 118), b = rnd(-18, 18);
+      const q = g.createLinearGradient(0, h, 0, h - l);
+      q.addColorStop(0, '#163b0b');
+      q.addColorStop(1, '#70b832');
+      g.fillStyle = q;
+      g.beginPath();
+      g.moveTo(x - 4, h);
+      g.quadraticCurveTo(x, h - l * 0.6, x + b, h - l);
+      g.quadraticCurveTo(x + 3, h - l * 0.6, x + 4, h);
+      g.fill();
     }
-
-    function renderLeaderboard() {
-        let botsNames = ["Bot Alpha", "Bot OwO", "Bot Pro", "Bot Noob"];
-        let players = state.botScores.map((s, i) => ({ name: botsNames[i], score: s, isMe: false }));
-        players.push({ name: i18n[currentLang].me, score: state.score, isMe: true });
-        
-        players.sort((a, b) => b.score - a.score);
-        
-        let html = '';
-        players.slice(0, 5).forEach((p, i) => {
-            html += `
-                <div class="lb-row ${p.isMe ? 'me' : ''}">
-                    <div class="lb-rank">#${i + 1}</div>
-                    <div class="lb-name">${p.name}</div>
-                    <div class="lb-score">${Math.floor(p.score).toLocaleString()}</div>
-                </div>
-            `;
-        });
-        document.getElementById('leaderboard').innerHTML = html;
+  });
+  gTex.wrapS = gTex.wrapT = THREE.ClampToEdgeWrapping;
+  const gm = new THREE.MeshLambertMaterial({ map: gTex, alphaTest: 0.48, side: THREE.DoubleSide });
+  const gu = { value: 0 };
+  gm.onBeforeCompile = (s) => {
+    s.uniforms.uTime = gu;
+    s.vertexShader =
+      'uniform float uTime;\n' +
+      s.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\ntransformed.x+=sin(uTime*1.8+instanceMatrix[3][0]*.7+instanceMatrix[3][2]*.5)*uv.y*.22;'
+      );
+  };
+  {
+    const gp = new THREE.PlaneGeometry(1.25, 1.05).translate(0, 0.52, 0);
+    const GN = isTouch ? 85000 : 240000;
+    const dm = new THREE.Object3D();
+    const gms = [gp, gp.clone().rotateY(Math.PI / 2)].map((G) => new THREE.InstancedMesh(G, gm, GN));
+    let n = 0;
+    for (let i = 0; i < GN * 4 && n < GN; i++) {
+      const x = rnd(-205, 205), z = rnd(-205, 205), h = H(x, z);
+      if (h < 1.3 + nz(x * 1.5, z * 1.5) * 0.2) continue;
+      if (Math.abs(x) < 10 && Math.abs(z) < 10) continue;
+      if (x > 25 && x < 71 && z > -1 && z < 45) continue;
+      dm.position.set(x, h - 0.05, z);
+      dm.rotation.y = rnd(0, 6.283);
+      dm.scale.setScalar(rnd(0.7, 1.65));
+      dm.updateMatrix();
+      const c = new THREE.Color().setHSL(rnd(0.21, 0.30), rnd(0.38, 0.68), rnd(0.48, 0.74));
+      gms.forEach((m) => {
+        m.setMatrixAt(n, dm.matrix);
+        m.setColorAt(n, c);
+      });
+      n++;
     }
-
-    // === 5. ИГРОВЫЕ ДЕЙСТВИЯ ===
-    function setLang(lang) {
-        currentLang = lang;
-        localStorage.setItem('uwuLangSafe', lang);
-        
-        // Подсвечиваем кнопку
-        document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
-        document.getElementById(`lang-${lang}`).classList.add('active');
-
-        // Меняем статические тексты
-        document.getElementById('txt-lvl').innerText = i18n[lang].lvl;
-        document.getElementById('txt-collected').innerText = i18n[lang].col;
-        document.getElementById('txt-reset').innerText = i18n[lang].reset;
-        document.getElementById('txt-shop').innerText = i18n[lang].shop;
-        document.getElementById('txt-top').innerText = i18n[lang].top;
-
-        renderShop();
-        renderLeaderboard();
-        updateUI();
-    }
-
-    function buyItem(id) {
-        let price = getPrice(id);
-        if (state.score >= price) {
-            state.score -= price;
-            state.counts[id]++;
-            saveGame();
-            renderShop();
-        }
-    }
-
-    // Клик по главной кнопке (используем стандартные события для 100% совместимости)
-    const clickBtn = document.getElementById('click-btn');
-    
-    function handleTap(e) {
-        state.score++;
-        updateUI();
-        
-        // Эффект вылетающих частиц
-        let x = e.clientX || (e.touches && e.touches[0].clientX) || window.innerWidth / 2;
-        let y = e.clientY || (e.touches && e.touches[0].clientY) || window.innerHeight / 2;
-        
-        let p = document.createElement('div');
-        p.className = 'particle';
-        p.innerText = ["UwU", "🐾", "✨"][Math.floor(Math.random() * 3)];
-        p.style.left = x + 'px';
-        p.style.top = y + 'px';
-        document.body.appendChild(p);
-        setTimeout(() => p.remove(), 800);
-
-        // Меняем мордочку
-        if(Math.random() > 0.8) {
-            clickBtn.innerText = ["🐾", "🦊", "🐺", "🐶"][Math.floor(Math.random() * 4)];
-        }
-    }
-
-    // Привязываем и клик, и тач (с защитой от двойного срабатывания)
-    clickBtn.addEventListener('mousedown', (e) => handleTap(e));
-    clickBtn.addEventListener('touchstart', (e) => { e.preventDefault(); handleTap(e); }, {passive: false});
-
-    // === 6. ЦИКЛЫ ===
-    // Автокликер (10 раз в сек)
-    setInterval(() => {
-        let bps = getCalculatedBps();
-        if (bps > 0) {
-            state.score += bps / 10;
-            updateUI();
-        }
-    }, 100);
-
-    // Боты и сохранение (1 раз в сек)
-    setInterval(() => {
-        let powers = [100, 25, 10, 2];
-        for(let i=0; i<4; i++) {
-            state.botScores[i] += powers[i] + Math.random() * powers[i];
-        }
-        renderLeaderboard();
-        saveGame();
-    }, 1000);
-
-    // === 7. ЗАПУСК ===
-    loadGame();
-    setLang(currentLang); // Запустит первичную отрисовку всего
-
-</script>
-</body>
-</html>
+    gms.forEach((m) => {
+      m.count = 
