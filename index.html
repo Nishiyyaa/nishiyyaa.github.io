@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
   :root {
-    --ov: rgba(6, 16, 28, 0.82);
+    --ov: rgba(6, 16, 28, 0.84);
     --tx: #ffffff;
     --bt: #f5b82e;
     --bt-tx: #2a1c00;
@@ -36,16 +36,17 @@
     justify-content: center;
     background: var(--ov);
     backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     text-align: center;
     padding: 24px;
-    z-index: 10;
+    z-index: 20;
     line-height: 1.5;
   }
-  #ov h1 { margin: 0 0 10px; font-size: 2.2rem; }
+  #ov h1 { margin: 0 0 10px; font-size: 2.1rem; }
   #ov p { margin: 4px 0; max-width: 460px; opacity: 0.94; font-size: 0.95rem; }
   #go {
     margin-top: 20px;
-    padding: 15px 48px;
+    padding: 16px 52px;
     font-size: 1.15rem;
     font-weight: 700;
     border: 0;
@@ -54,7 +55,9 @@
     color: var(--bt-tx);
     cursor: pointer;
     box-shadow: 0 6px 24px rgba(245, 184, 46, 0.45);
+    touch-action: manipulation;
   }
+  #go:active { transform: scale(0.96); }
   #joy {
     position: fixed;
     left: calc(26px + env(safe-area-inset-left, 0px));
@@ -169,29 +172,55 @@
   <p><b>ПК:</b> W A S D / стрелки — ходьба, Shift — ускорение, мышь — осмотр (клик по экрану).</p>
   <p><b>Телефон:</b> джойстик слева — ходьба, свайп справа — осмотр.</p>
   <p><b>Скутер:</b> E (или кнопка) — сесть/слезть, Пробел — прыжок, в воздухе: Q — спин, F — сальто, C — тейлвип.</p>
-  <button id="go">Играть</button>
+  <button id="go" type="button">Играть</button>
 </div>
 
 <div id="joy"><div id="stick"></div></div>
-<button id="ride">🛵 Сесть (E)</button>
+<button id="ride" type="button">🛵 Сесть (E)</button>
 <div id="hint"></div>
 <div id="hud">🌐 Онлайн: 1</div>
 <div id="msg"></div>
 <div id="tricks">
-  <button data-k="Space">⤴<br>Прыжок</button>
-  <button data-k="KeyQ">🌀<br>Спин</button>
-  <button data-k="KeyF">🔄<br>Сальто</button>
-  <button data-k="KeyC">💫<br>Вайп</button>
+  <button type="button" data-k="Space">⤴<br>Прыжок</button>
+  <button type="button" data-k="KeyQ">🌀<br>Спин</button>
+  <button type="button" data-k="KeyF">🔄<br>Сальто</button>
+  <button type="button" data-k="KeyC">💫<br>Вайп</button>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
 <script>
-window.onload = function () {
+// Мгновенная привязка кнопки старта до загрузки внешних скриптов
+let started = false;
+function startGame() {
+  started = true;
+  const ov = document.getElementById('ov');
+  if (ov) ov.style.display = 'none';
+  const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+  const hint = document.getElementById('hint');
+  if (hint) {
+    hint.textContent = isTouch
+      ? ''
+      : 'Клик — захват мыши · E — сесть / слезть · Shift — ускорение · Пробел — прыжок · Q/F/C — трюки';
+  }
+}
+document.getElementById('go').addEventListener('click', startGame);
+document.getElementById('go').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  startGame();
+});
+</script>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function initWorld() {
+  if (typeof THREE === 'undefined') {
+    document.getElementById('hint').textContent = 'Ошибка загрузки 3D-движка. Проверьте интернет.';
+    return;
+  }
+
   const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
   if (isTouch) document.body.classList.add('touch');
 
-  // --- Рендерер (сочная картинка без засветов) ---
+  // --- Рендерер (сочная 8K-картинка без засветов) ---
   const R = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   R.shadowMap.enabled = true;
@@ -227,7 +256,7 @@ window.onload = function () {
     return t;
   }
 
-  // --- Небо, 3D-облака и сбалансированное отражение ---
+  // --- Небо, 3D-облака и сбалансированные отражения ---
   const skyTex = cv(1024, 512, (g, w, h) => {
     const q = g.createLinearGradient(0, 0, 0, h);
     q.addColorStop(0.0, '#072e6e');
@@ -307,7 +336,6 @@ window.onload = function () {
   sunSprite.scale.set(220, 220, 1);
   scene.add(sunSprite);
 
-  // Сочный сбалансированный свет без засветов
   scene.add(new THREE.HemisphereLight(0x88c4f4, 0x6b5432, 0.72));
   const sun = new THREE.DirectionalLight(0xffe6ba, 1.15);
   const SOFF = new THREE.Vector3(105, 130, 65);
@@ -355,7 +383,6 @@ window.onload = function () {
   tg.setAttribute('color', new THREE.BufferAttribute(col, 3));
   tg.computeVertexNormals();
 
-  // Детализированная текстура земли/песка 512x512
   const detailTex = cv(512, 512, (g, w, h) => {
     g.fillStyle = '#dcdcdc';
     g.fillRect(0, 0, w, h);
@@ -551,7 +578,7 @@ window.onload = function () {
     scene.add(r);
   }
 
-  // --- Густая трава (увеличено количество) ---
+  // --- Густая трава ---
   const gTex = cv(128, 128, (g, w, h) => {
     for (let i = 0; i < 12; i++) {
       const x = rnd(10, 118), l = rnd(50, 118), b = rnd(-18, 18);
@@ -580,25 +607,4 @@ window.onload = function () {
   };
   {
     const gp = new THREE.PlaneGeometry(1.25, 1.05).translate(0, 0.52, 0);
-    const GN = isTouch ? 85000 : 240000;
-    const dm = new THREE.Object3D();
-    const gms = [gp, gp.clone().rotateY(Math.PI / 2)].map((G) => new THREE.InstancedMesh(G, gm, GN));
-    let n = 0;
-    for (let i = 0; i < GN * 4 && n < GN; i++) {
-      const x = rnd(-205, 205), z = rnd(-205, 205), h = H(x, z);
-      if (h < 1.3 + nz(x * 1.5, z * 1.5) * 0.2) continue;
-      if (Math.abs(x) < 10 && Math.abs(z) < 10) continue;
-      if (x > 25 && x < 71 && z > -1 && z < 45) continue;
-      dm.position.set(x, h - 0.05, z);
-      dm.rotation.y = rnd(0, 6.283);
-      dm.scale.setScalar(rnd(0.7, 1.65));
-      dm.updateMatrix();
-      const c = new THREE.Color().setHSL(rnd(0.21, 0.30), rnd(0.38, 0.68), rnd(0.48, 0.74));
-      gms.forEach((m) => {
-        m.setMatrixAt(n, dm.matrix);
-        m.setColorAt(n, c);
-      });
-      n++;
-    }
-    gms.forEach((m) => {
-      m.count = 
+    
