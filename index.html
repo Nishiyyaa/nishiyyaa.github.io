@@ -1197,4 +1197,304 @@ document.getElementById('go').addEventListener('pointerdown', (e) => {
       S.air = true;
     } else if (S.air && !S.tr) {
       S.tr = { KeyQ: 'spin', KeyF: 'flip', KeyC: 'whip' }[k] || null;
-   
+      S.tp = 0;
+    }
+  }
+
+  function land() {
+    const t = S.tr;
+    if (S.vy < -3.5) S.susp = Math.min(0.1, -S.vy * 0.01);
+    S.vy = 0;
+    S.air = false;
+    if (t) {
+      if (S.tp < 0.85) {
+        S.v *= 0.15;
+        msg('Упал! 💥');
+      } else {
+        S.pts += 100;
+        msg('+100 ' + { spin: 'Спин 360°', flip: 'Сальто', whip: 'Тейлвип' }[t] + ' · очки: ' + S.pts);
+      }
+    }
+    S.tr = null;
+    S.tp = 0;
+  }
+
+  function ridePhys(f, r, run, dt) {
+    S.v += f * (f > 0 ? 8.5 : 14) * dt;
+    if (!f) S.v *= 1 - Math.min(1, 1.2 * dt);
+    S.v = Math.max(-3.5, Math.min(run ? 19.5 : 13.5, S.v));
+    S.yaw -= r * Math.min(1, Math.abs(S.v) / 3) * 1.7 * dt * (S.v < 0 ? -1 : 1);
+    const ox = P.x, oz = P.z, d = S.v * dt;
+    step(-Math.sin(S.yaw) * d, -Math.cos(S.yaw) * d);
+    if (Math.hypot(P.x - ox, P.z - oz) < Math.abs(d) * 0.5) S.v *= 0.4;
+    S.lean += (-r * 0.35 * Math.min(1, Math.abs(S.v) / 8) - S.lean) * Math.min(1, dt * 6);
+    S.str = r;
+    let dy = S.yaw - P.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    P.yaw += dy * Math.min(1, dt * 2.5);
+    P.pitch += (-0.2 - P.pitch) * Math.min(1, dt * 1.5);
+  }
+
+  function poseSc(o, x, y, z, yaw, pitch, fl, wh, lean, str, v, dt) {
+    o.g.rotation.set(pitch + fl, yaw, lean, 'YXZ');
+    let ox = 0, oy = 0, oz = 0;
+    if (fl) {
+      const c = V(0, 0.7, 0), d = c.clone().applyEuler(o.g.rotation);
+      ox = c.x - d.x;
+      oy = c.y - d.y;
+      oz = c.z - d.z;
+    }
+    o.g.position.set(x + ox, y + oy, z + oz);
+    o.body.rotation.y = wh;
+    o.steer.rotation.y = -str * 0.35;
+    o.fw.rotation.x -= (v * dt) / 0.107;
+    o.w2.rotation.x -= (v * dt) / 0.107;
+  }
+
+  // --- Мультиплеер (асинхронная загрузка MQTT, не блокирует игру) ---
+  const myId = 'p_' + Math.random().toString(36).slice(2, 10);
+  const TOPIC = 'island8k/mscooter/v1/';
+  const others = new Map();
+  let client = null, lastNet = 0, NS = {};
+
+  (function loadMqtt() {
+    const s = document.createElement('script');
+    s.src = 'https://unpkg.com/mqtt/dist/mqtt.min.js';
+    s.async = true;
+    s.onload = () => {
+      try {
+        if (typeof mqtt === 'undefined') return;
+        client = mqtt.connect('wss://broker.hivemq.com:8884/mqtt', {
+          clientId: myId,
+          clean: true,
+          reconnectPeriod: 3000
+        });
+        client.on('connect', () => {
+          client.subscribe(TOPIC + '+');
+          hud.textContent = '🌐 Онлайн: 1';
+        });
+        client.on('message', (topic, payload) => {
+          const id = topic.slice(TOPIC.length);
+          if (id === myId) return;
+          try {
+            const data = JSON.parse(payload.toString());
+            if (data.bye) {
+              const a = others.get(id);
+              if (a) {
+                scene.remove(a.sx.g, a.w);
+                others.delete(id);
+              }
+            } else {
+              let a = others.get(id);
+              if (!a) {
+                const sx = makeScooter(), w = makeWalker();
+                sx.rider.visible = false;
+                scene.add(sx.g, w);
+                a = { sx, w, s: {}, p: null, ts: 0 };
+                others.set(id, a);
+              }
+              a.p = data;
+              a.ts = performance.now();
+            }
+            hud.textContent = '🌐 Онлайн: ' + (1 + others.size);
+          } catch (e) {}
+        });
+        addEventListener('beforeunload', () => {
+          try {
+            if (client && client.connected) client.publish(TOPIC + myId, JSON.stringify({ bye: 1 }));
+          } catch (e) {}
+        });
+      } catch (e) {}
+    };
+    document.head.appendChild(s);
+  })();
+
+  function updAv(dt) {
+    const now = performance.now();
+    const k = Math.min(1, dt * 10);
+    const ang = (a, b) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+    const num = (v) => (Number.isFinite(+v) ? +v : 0);
+
+    for (const [id, a] of others.entries()) {
+      if (now - a.ts > 6000) {
+        scene.remove(a.sx.g, a.w);
+        others.delete(id);
+        hud.textContent = '🌐 Онлайн: ' + (1 + others.size);
+        continue;
+      }
+      const p = a.p;
+      if (!p) continue;
+      const s = a.s;
+      const T = { x: num(p.x), z: num(p.z), y: num(p.y), ya: num(p.ya), sx: num(p.sx), sz: num(p.sz), sy: num(p.sy), sya: num(p.sya) };
+      if (!s.i) { Object.assign(s, T); s.i = 1; }
+      for (const q of ['x', 'z', 'y', 'sx', 'sz', 'sy']) s[q] += (T[q] - s[q]) * k;
+      s.ya = ang(s.ya, T.ya);
+      s.sya = ang(s.sya, T.sya);
+      const rd = !!p.rd;
+      a.w.visible = !rd;
+      a.sx.rider.visible = rd;
+      a.w.position.set(s.x, s.y, s.z);
+      a.w.rotation.y = s.ya;
+      if (rd) poseSc(a.sx, s.x, s.y, s.z, s.ya, num(p.pi), num(p.fl), num(p.wh), num(p.l), num(p.st), num(p.v), dt);
+      else poseSc(a.sx, s.sx, s.sy, s.sz, s.sya, 0, 0, 0, 0, 0, 0, dt);
+    }
+  }
+
+  function updScooter(dt) {
+    const rd = S.riding, x = rd ? P.x : S.x, z = rd ? P.z : S.z;
+    const fx = -Math.sin(S.yaw), fz = -Math.cos(S.yaw);
+    const yf = ground(x + fx * 0.4, z + fz * 0.4), yr = ground(x - fx * 0.4, z - fz * 0.4);
+    const gnd = (yf + yr) / 2;
+    let sp = 0, fl = 0, wh = 0;
+
+    if (rd) {
+      if (!S.air) {
+        if (S.absY - gnd > 0.18) {
+          S.air = true;
+        } else {
+          const slopeVy = (gnd - S.prevGnd) / Math.max(dt, 0.001);
+          S.vy = Math.max(-2, Math.min(8, slopeVy));
+          S.absY = gnd;
+        }
+      }
+      if (S.air) {
+        S.vy -= 14.5 * dt;
+        S.absY += S.vy * dt;
+        if (S.absY <= gnd) {
+          S.absY = gnd;
+          land();
+        }
+      }
+      S.prevGnd = gnd;
+      S.susp *= Math.max(0, 1 - dt * 14);
+
+      if (S.tr) {
+        S.tp = Math.min(1.3, S.tp + dt / 0.6);
+        const a = Math.PI * 2 * sm(0, 1, S.tp);
+        if (S.tr === 'spin') sp = a;
+        if (S.tr === 'flip') fl = a;
+        if (S.tr === 'whip') wh = a;
+      }
+    } else {
+      S.absY = gnd;
+      S.prevGnd = gnd;
+      S.v = 0;
+    }
+
+    const pitch = Math.atan2(yf - yr, 0.8) * (S.air ? 0.35 : 1);
+    const vyaw = S.yaw + sp;
+    poseSc(Sc, x, S.absY - S.susp, z, vyaw, pitch, fl, wh, rd ? S.lean : 0, rd ? S.str : 0, S.v, dt);
+
+    const near = !rd && Math.hypot(P.x - S.x, P.z - S.z) < 3.8;
+    rideBtn.style.display = (near || rd) && started ? 'block' : 'none';
+    rideBtn.textContent = rd ? 'Слезть (E)' : '🛵 Сесть (E)';
+    trkEl.style.display = rd && isTouch && started ? 'grid' : 'none';
+
+    const r2 = (v) => Math.round(v * 100) / 100;
+    NS = {
+      x: r2(P.x), z: r2(P.z), y: r2(rd ? S.absY : ground(P.x, P.z)),
+      ya: r2(rd ? vyaw : P.yaw), pi: r2(pitch), fl: r2(fl), wh: r2(wh),
+      l: r2(rd ? S.lean : 0), st: r2(rd ? S.str : 0), v: r2(S.v), rd: rd ? 1 : 0,
+      sx: r2(S.x), sz: r2(S.z), sy: r2(ground(S.x, S.z)), sya: r2(S.yaw)
+    };
+
+    const n = performance.now();
+    if (client && client.connected && n - lastNet > 80) {
+      lastNet = n;
+      client.publish(TOPIC + myId, JSON.stringify(NS));
+    }
+    updAv(dt);
+  }
+
+  function pushOut() {
+    for (const b of boxes) {
+      const cx = Math.max(b[0], Math.min(P.x, b[1])), cz = Math.max(b[2], Math.min(P.z, b[3]));
+      const dx = P.x - cx, dz = P.z - cz, d = Math.hypot(dx, dz);
+      if (d < RAD && d > 1e-4) {
+        P.x = cx + (dx / d) * RAD;
+        P.z = cz + (dz / d) * RAD;
+      }
+    }
+    for (const c of trunks) {
+      const dx = P.x - c[0], dz = P.z - c[1], d = Math.hypot(dx, dz), r = c[2] + RAD;
+      if (d < r && d > 1e-4) {
+        P.x = c[0] + (dx / d) * r;
+        P.z = c[1] + (dz / d) * r;
+      }
+    }
+  }
+
+  function step(dx, dz) {
+    if (ground(P.x + dx, P.z) > -0.55) P.x += dx;
+    if (ground(P.x, P.z + dz) > -0.55) P.z += dz;
+    pushOut();
+  }
+
+  function resize() {
+    R.setSize(window.innerWidth, window.innerHeight);
+    cam.aspect = window.innerWidth / window.innerHeight;
+    cam.updateProjectionMatrix();
+  }
+  addEventListener('resize', resize);
+  addEventListener('orientationchange', () => {
+    joyReset();
+    lid = null;
+    [100, 400, 900].forEach((t) => setTimeout(resize, t));
+  });
+  resize();
+
+  let last = performance.now(), bob = 0, gy = ground(P.x, P.z);
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const T = now / 1000;
+
+    if (started) {
+      let f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - jy;
+      let r = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + jx;
+      const m = Math.hypot(f, r);
+      if (m > 1) { f /= m; r /= m; }
+      const run = keys.ShiftLeft || keys.ShiftRight || jm > 0.9;
+      const sp = (run ? 8.5 : 4.8) * dt;
+      const sy = Math.sin(P.yaw), cy = Math.cos(P.yaw);
+      if (S.riding) ridePhys(f, r, run, dt);
+      else step((-sy * f + cy * r) * sp, (-cy * f - sy * r) * sp);
+
+      bob += Math.min(1, m) * dt * (run ? 12 : 8);
+      const tgt = ground(P.x, P.z);
+      gy += (tgt - gy) * Math.min(1, dt * 10);
+      P.y = gy + 1.7 + Math.sin(bob) * 0.04 * Math.min(1, m);
+    }
+
+    updScooter(dt);
+
+    if (S.riding) {
+      const cx = P.x + Math.sin(P.yaw) * 3.4, cz = P.z + Math.cos(P.yaw) * 3.4;
+      cam.position.set(cx, Math.max(S.absY + 1.7, ground(cx, cz) + 1), cz);
+    } else {
+      cam.position.set(P.x, P.y, P.z);
+    }
+    cam.rotation.y = P.yaw;
+    cam.rotation.x = P.pitch;
+
+    sky.position.copy(cam.position);
+    sky.rotation.y = T * 0.003;
+    gu.value = T;
+    sunSprite.position.copy(cam.position).addScaledVector(SOFF.clone().normalize(), 550);
+    sun.position.set(P.x + SOFF.x, SOFF.y, P.z + SOFF.z);
+    sun.target.position.set(P.x, 0, P.z);
+    NM.offset.set(T * 0.012, T * 0.007);
+
+    for (const c of clouds) {
+      c.g.position.x += c.sp * dt;
+      if (c.g.position.x > 340) c.g.position.x = -340;
+    }
+    for (const q of fronds) q.m.rotation.x = q.b + Math.sin(T * 1.3 + q.ph) * 0.05;
+    R.render(scene, cam);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
