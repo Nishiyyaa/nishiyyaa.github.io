@@ -607,4 +607,594 @@ document.getElementById('go').addEventListener('pointerdown', (e) => {
   };
   {
     const gp = new THREE.PlaneGeometry(1.25, 1.05).translate(0, 0.52, 0);
-    
+    const GN = isTouch ? 85000 : 240000;
+    const dm = new THREE.Object3D();
+    const gms = [gp, gp.clone().rotateY(Math.PI / 2)].map((G) => new THREE.InstancedMesh(G, gm, GN));
+    let n = 0;
+    for (let i = 0; i < GN * 4 && n < GN; i++) {
+      const x = rnd(-205, 205), z = rnd(-205, 205), h = H(x, z);
+      if (h < 1.3 + nz(x * 1.5, z * 1.5) * 0.2) continue;
+      if (Math.abs(x) < 10 && Math.abs(z) < 10) continue;
+      if (x > 25 && x < 71 && z > -1 && z < 45) continue;
+      dm.position.set(x, h - 0.05, z);
+      dm.rotation.y = rnd(0, 6.283);
+      dm.scale.setScalar(rnd(0.7, 1.65));
+      dm.updateMatrix();
+      const c = new THREE.Color().setHSL(rnd(0.21, 0.30), rnd(0.38, 0.68), rnd(0.48, 0.74));
+      gms.forEach((m) => {
+        m.setMatrixAt(n, dm.matrix);
+        m.setColorAt(n, c);
+      });
+      n++;
+    }
+    gms.forEach((m) => {
+      m.count = n;
+      m.frustumCulled = false;
+      m.instanceMatrix.needsUpdate = true;
+      m.instanceColor.needsUpdate = true;
+      scene.add(m);
+    });
+  }
+
+  // --- Пальмы ---
+  const barkTex = cv(256, 128, (g, w, h) => {
+    g.fillStyle = '#6c4c30';
+    g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 12) {
+      g.fillStyle = `rgba(34,20,6,${rnd(0.35, 0.7)})`;
+      g.fillRect(x, 0, 3 + Math.random() * 4, h);
+    }
+  }, [7, 1]);
+  const barkMat = new THREE.MeshLambertMaterial({ map: barkTex });
+
+  const leafTex = cv(256, 512, (g, w, h) => {
+    g.lineCap = 'round';
+    for (let i = 0; i < 72; i++) {
+      const y = h - 16 - (i * (h - 28)) / 72;
+      const L = (w / 2 - 6) * (1 - i / 88) * (0.45 + 0.55 * Math.min(1, i / 9));
+      for (const s of [-1, 1]) {
+        g.strokeStyle = ['#358c24', '#266e1a', '#429a2c'][(Math.random() * 3) | 0];
+        g.lineWidth = 7;
+        g.beginPath();
+        g.moveTo(w / 2, y);
+        g.lineTo(w / 2 + s * L, y - L * 0.95);
+        g.stroke();
+      }
+    }
+    g.strokeStyle = '#235916';
+    g.lineWidth = 5;
+    g.beginPath();
+    g.moveTo(w / 2, h);
+    g.lineTo(w / 2, 0);
+    g.stroke();
+  });
+  leafTex.wrapS = leafTex.wrapT = THREE.ClampToEdgeWrapping;
+  const leafMat = new THREE.MeshLambertMaterial({ map: leafTex, alphaTest: 0.45, side: THREE.DoubleSide });
+  const leafGeo = new THREE.PlaneGeometry(1.9, 5.2, 2, 10).translate(0, 2.6, 0);
+  {
+    const p = leafGeo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      p.setZ(i, (p.getY(i) / 5.2) ** 2 * 3.1 + Math.abs(p.getX(i)) * 0.3);
+    }
+  }
+  leafGeo.rotateX(Math.PI / 2);
+
+  const cocoGeo = new THREE.SphereGeometry(0.22, 8, 6);
+  const cocoMat = new THREE.MeshLambertMaterial({ color: 0x4c3014 });
+  const fronds = [], trunks = [];
+
+  function palm(x, z, h) {
+    const Ht = rnd(6.5, 10.5), lean = rnd(1, 3), a = rnd(0, 6.283);
+    const lx = Math.cos(a) * lean, lz = Math.sin(a) * lean;
+    const curve = new THREE.CatmullRomCurve3(
+      [[0, 0, 0], [lx * 0.15, Ht * 0.35, lz * 0.15], [lx * 0.5, Ht * 0.7, lz * 0.5], [lx, Ht, lz]].map(
+        (v) => new THREE.Vector3(...v)
+      )
+    );
+    const ptg = new THREE.TubeGeometry(curve, 36, 0.3, 7), pos = ptg.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const u = Math.floor(i / 8) / 36;
+      const c = curve.getPointAt(Math.min(u, 1));
+      const v = new THREE.Vector3().fromBufferAttribute(pos, i);
+      v.sub(c).multiplyScalar((1.5 - 0.8 * u) * (1 + 0.06 * Math.sin(u * 60))).add(c);
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    ptg.computeVertexNormals();
+
+    const g = new THREE.Group();
+    const tr = new THREE.Mesh(ptg, barkMat);
+    tr.castShadow = true;
+    g.add(tr);
+
+    const top = new THREE.Group();
+    top.position.set(lx, Ht, lz);
+    g.add(top);
+
+    const nf = 14 + ((Math.random() * 4) | 0);
+    for (let i = 0; i < nf; i++) {
+      const pv = new THREE.Group();
+      pv.rotation.y = (i / nf) * 6.283 + rnd(-0.2, 0.2);
+      const m = new THREE.Mesh(leafGeo, leafMat);
+      const s = rnd(0.9, 1.3);
+      m.scale.set(s, s, s);
+      m.rotation.x = -rnd(0.1, 0.75);
+      pv.add(m);
+      top.add(pv);
+      fronds.push({ m, b: m.rotation.x, ph: rnd(0, 6.283) });
+    }
+    for (let i = 0; i < 4; i++) {
+      const c = new THREE.Mesh(cocoGeo, cocoMat);
+      c.position.set(Math.cos(i * 1.6) * 0.35, -0.2, Math.sin(i * 1.6) * 0.35);
+      top.add(c);
+    }
+    g.position.set(x, h - 0.3, z);
+    scene.add(g);
+    trunks.push([x, z, 0.45]);
+  }
+
+  for (let i = 0, n = 0; i < 2000 && n < 150; i++) {
+    const x = rnd(-195, 195), z = rnd(-195, 195), h = H(x, z);
+    if (h < 0.7 || h > 4.0 || Math.hypot(x, z) < 22) continue;
+    if (x > 22 && x < 74 && z > -4 && z < 48) continue;
+    n++;
+    palm(x, z, h);
+  }
+
+  // --- Здание с золотым куполом ---
+  const stripeTex = cv(256, 128, (g, w, h) => {
+    for (let x = 0; x < w; x += 64) {
+      g.fillStyle = '#f5f5f2';
+      g.fillRect(x, 0, 32, h);
+      g.fillStyle = '#1b56ad';
+      g.fillRect(x + 32, 0, 32, h);
+    }
+  });
+  const gold = new THREE.MeshStandardMaterial({
+    color: 0xdca81e,
+    roughness: 0.24,
+    metalness: 0.9,
+    side: THREE.DoubleSide
+  });
+  const white = new THREE.MeshLambertMaterial({ color: 0xecece6 });
+  const boxes = [], FY = BH + 0.15, WH = 6;
+
+  function wall(w, h, d, x, y, z, solid = true) {
+    const t = stripeTex.clone();
+    t.needsUpdate = true;
+    t.repeat.set(Math.max(w, d) / 2, 1);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ map: t }));
+    m.position.set(x, y, z);
+    m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+    if (solid) boxes.push([x - w / 2, x + w / 2, z - d / 2, z + d / 2]);
+  }
+
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.6, 16.6), white);
+  slab.position.y = BH - 0.15;
+  slab.receiveShadow = slab.castShadow = true;
+  scene.add(slab);
+
+  const wy = FY + WH / 2;
+  wall(15, WH, 0.5, 0, wy, -7);
+  wall(0.5, WH, 15, -7, wy, 0);
+  wall(0.5, WH, 15, 7, wy, 0);
+  wall(5.5, WH, 0.5, -4.25, wy, 7);
+  wall(5.5, WH, 0.5, 4.25, wy, 7);
+  wall(3, WH - 3.6, 0.5, 0, FY + 3.6 + (WH - 3.6) / 2, 7, false);
+
+  const rs = new THREE.Shape();
+  rs.moveTo(-7.5, -7.5);
+  rs.lineTo(7.5, -7.5);
+  rs.lineTo(7.5, 7.5);
+  rs.lineTo(-7.5, 7.5);
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, 5.2, 0, 6.283, true);
+  rs.holes.push(hole);
+  const roof = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(rs, { depth: 0.5, bevelEnabled: false }).rotateX(-Math.PI / 2),
+    white
+  );
+  roof.position.y = FY + WH;
+  roof.castShadow = roof.receiveShadow = true;
+  scene.add(roof);
+
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(5.6, 40, 20, 0, 6.283, 0, Math.PI / 2), gold);
+  dome.position.y = FY + WH + 0.5;
+  dome.castShadow = true;
+  scene.add(dome);
+
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(0.25, 2.2, 12), gold);
+  spire.position.y = FY + WH + 0.5 + 5.6 + 0.9;
+  scene.add(spire);
+
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 12), gold);
+  ball.position.y = FY + WH + 0.5 + 5.6;
+  scene.add(ball);
+
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2),
+    new THREE.MeshLambertMaterial({
+      map: cv(128, 128, (g) => {
+        g.fillStyle = '#e8e0cf';
+        g.fillRect(0, 0, 128, 128);
+        g.fillStyle = '#c4b89d';
+        g.fillRect(0, 0, 64, 64);
+        g.fillRect(64, 64, 64, 64);
+      }, [7, 7])
+    })
+  );
+  floor.position.y = FY + 0.01;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  const carpet = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 8).rotateX(-Math.PI / 2),
+    new THREE.MeshLambertMaterial({ color: 0x821c27 })
+  );
+  carpet.position.set(0, FY + 0.02, 3.2);
+  scene.add(carpet);
+
+  const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.5, 0.7, 28), gold);
+  ped.position.set(0, FY + 0.35, -1.5);
+  scene.add(ped);
+  boxes.push([-1.4, 1.4, -2.9, -0.1]);
+
+  const lamp = new THREE.PointLight(0xffd9a0, 1.4, 24);
+  lamp.position.set(0, FY + 4, 0);
+  scene.add(lamp);
+
+  // --- Игрок и общая высота ground(x, z) ---
+  const P = { x: 0, z: 24, yaw: 0, pitch: 0, y: H(0, 24) + 1.7 }, RAD = 0.45;
+
+  function ground(x, z) {
+    let h = Math.abs(x) < 8.3 && Math.abs(z) < 8.3 ? FY : H(x, z);
+    for (const s of skateSurfaces) {
+      if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1) {
+        const sh = s.h(x, z);
+        if (sh > h) h = sh;
+      }
+    }
+    return h;
+  }
+
+  const keys = {};
+  let jx = 0, jy = 0, jm = 0, md = false;
+
+  addEventListener('keydown', (e) => {
+    keys[e.code] = 1;
+    if (e.code === 'Enter' && !started) startGame();
+    if (e.code === 'KeyE' && started) toggleRide();
+    if (started) {
+      if (e.code === 'Space') e.preventDefault();
+      doKey(e.code);
+    }
+  });
+  addEventListener('keyup', (e) => (keys[e.code] = 0));
+
+  const el = R.domElement;
+  el.addEventListener('click', () => {
+    if (!isTouch && started) {
+      try { el.requestPointerLock(); } catch (e) {}
+    }
+  });
+  addEventListener('mousedown', () => (md = true));
+  addEventListener('mouseup', () => (md = false));
+  addEventListener('mousemove', (e) => {
+    if (started && (document.pointerLockElement === el || md)) {
+      look(e.movementX * 0.0025, e.movementY * 0.0025);
+    }
+  });
+
+  function look(dx, dy) {
+    P.yaw -= dx;
+    P.pitch = Math.max(-1.4, Math.min(1.4, P.pitch - dy));
+  }
+
+  const joy = document.getElementById('joy');
+  const stick = document.getElementById('stick');
+  let jid = null, lid = null, jc = { x: 0, y: 0 }, lx = 0, ly = 0;
+
+  function joyReset() {
+    jid = null;
+    jx = jy = jm = 0;
+    stick.style.transform = '';
+    joy.style.left = joy.style.top = joy.style.bottom = '';
+  }
+
+  addEventListener('touchstart', (e) => {
+    if (!started || e.target.closest('#ride,#tricks,#ov')) return;
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (jid === null && t.clientX < innerWidth * 0.45 && t.clientY > innerHeight * 0.3) {
+        jid = t.identifier;
+        jc = { x: t.clientX, y: t.clientY };
+        joy.style.left = t.clientX - 60 + 'px';
+        joy.style.top = t.clientY - 60 + 'px';
+        joy.style.bottom = 'auto';
+      } else if (lid === null) {
+        lid = t.identifier;
+        lx = t.clientX;
+        ly = t.clientY;
+      }
+    }
+  }, { passive: false });
+
+  addEventListener('touchmove', (e) => {
+    if (!started) return;
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier === jid) {
+        const dx = t.clientX - jc.x, dy = t.clientY - jc.y, d = Math.hypot(dx, dy);
+        const k = Math.min(d, 55) / (d || 1);
+        stick.style.transform = `translate(${dx * k}px,${dy * k}px)`;
+        jx = (dx * k) / 55;
+        jy = (dy * k) / 55;
+        jm = Math.min(d, 55) / 55;
+      } else if (t.identifier === lid) {
+        look((t.clientX - lx) * 0.005, (t.clientY - ly) * 0.005);
+        lx = t.clientX;
+        ly = t.clientY;
+      }
+    }
+  }, { passive: false });
+
+  const tend = (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === jid) joyReset();
+      if (t.identifier === lid) lid = null;
+    }
+  };
+  addEventListener('touchend', tend);
+  addEventListener('touchcancel', tend);
+
+  // --- M-Scooter с реальной физикой вылетов и приземления ---
+  const S = {
+    x: 9, z: 21, yaw: 2.6, v: 0, lean: 0, str: 0,
+    absY: ground(9, 21), prevGnd: ground(9, 21), vy: 0,
+    air: false, tr: null, tp: 0, pts: 0, riding: false, susp: 0
+  };
+  const mt = (c, r = 0.4, m = 0.2) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+  const mBlk = mt(0x16171a, 0.35, 0.6);
+  const mGry = mt(0x6c6f75, 0.3, 0.75);
+  const mRub = mt(0x202022, 0.88, 0.05);
+  const mHub = mt(0x9ca0a8, 0.2, 0.9);
+  const mRed = new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0xaa0000 });
+  const mHead = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xddeeff });
+  const mBk = mt(0x0a0a0c, 0.7, 0.1);
+  const mVis = mt(0x1b2330, 0.1, 0.9);
+  const mFen = new THREE.MeshStandardMaterial({ color: 0x16171a, roughness: 0.35, metalness: 0.6, side: THREE.DoubleSide });
+
+  const logoTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#5d6166';
+    g.fillRect(0, 0, 512, 128);
+    for (let i = 0; i < 500; i++) {
+      g.fillStyle = Math.random() < 0.5 ? '#53575c' : '#686c72';
+      g.fillRect(Math.random() * 512, Math.random() * 128, 2, 2);
+    }
+    g.fillStyle = '#4cc63a';
+    g.beginPath();
+    g.arc(100, 64, 42, 0, 6.283);
+    g.fill();
+    g.fillStyle = '#fff';
+    g.font = 'bold 60px sans-serif';
+    g.textAlign = 'center';
+    g.fillText('M', 100, 84);
+    g.textAlign = 'left';
+    g.font = 'bold 56px sans-serif';
+    g.fillText('SCOOTER', 160, 84);
+    const t = new THREE.CanvasTexture(c);
+    t.anisotropy = 16;
+    return t;
+  })();
+
+  function makeScooter() {
+    const g = new THREE.Group(), body = new THREE.Group(), rake = new THREE.Group(), steer = new THREE.Group(), rider = new THREE.Group();
+    const add = (w, h, d, x, y, z, m, p = body) => {
+      const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      o.position.set(x, y, z);
+      o.castShadow = true;
+      p.add(o);
+      return o;
+    };
+    const cy = (r, l, x, y, z, m, p = body, rx = 0, rz = 0) => {
+      const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 16), m);
+      o.position.set(x, y, z);
+      o.rotation.set(rx, 0, rz);
+      o.castShadow = true;
+      p.add(o);
+      return o;
+    };
+    const wheel = (p, x, y, z) => {
+      const w = new THREE.Group();
+      const t = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.032, 18, 36).rotateY(Math.PI / 2), mRub);
+      t.castShadow = true;
+      w.add(t);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.078, 0.05, 24).rotateZ(Math.PI / 2), mHub);
+      w.add(hub);
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.006, 20).rotateZ(Math.PI / 2), mHub);
+      disc.position.x = 0.032;
+      w.add(disc);
+      for (let i = 0; i < 5; i++) {
+        add(0.054, 0.15, 0.012, 0, 0, 0, mBlk, w).rotation.x = (i * Math.PI) / 5;
+      }
+      w.position.set(x, y, z);
+      p.add(w);
+      return w;
+    };
+
+    add(0.17, 0.045, 0.66, 0, 0.15, 0.03, mBlk);
+    const lg = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.64, 0.15).rotateX(-Math.PI / 2).rotateY(Math.PI / 2),
+      new THREE.MeshStandardMaterial({ map: logoTex, roughness: 0.45 })
+    );
+    lg.position.set(0, 0.1735, 0.03);
+    body.add(lg);
+
+    const w2 = wheel(body, 0, 0.107, 0.43);
+    add(0.018, 0.1, 0.1, 0.075, 0.15, 0.4, mBlk);
+    add(0.018, 0.1, 0.1, -0.075, 0.15, 0.4, mBlk);
+    const fe = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.085, 28, 1, true, 0, Math.PI).rotateZ(Math.PI / 2), mFen);
+    fe.position.set(0, 0.107, 0.43);
+    fe.castShadow = true;
+    body.add(fe);
+    add(0.075, 0.035, 0.02, 0, 0.2, 0.555, mRed);
+    cy(0.008, 0.16, -0.1, 0.08, 0.02, mGry, body, 0, 0.4);
+    add(0.13, 0.1, 0.09, 0, 0.2, -0.33, mBlk);
+    add(0.035, 0.1, 0.045, 0, 0.27, -0.29, mBlk);
+
+    rake.position.set(0, 0.18, -0.3);
+    rake.rotation.x = 0.18;
+    body.add(rake);
+    rake.add(steer);
+    cy(0.024, 0.5, 0, 0.25, 0, mBlk, steer);
+    cy(0.017, 0.52, 0, 0.76, 0, mBlk, steer);
+    cy(0.027, 0.05, 0, 0.5, 0, mBlk, steer);
+    cy(0.027, 0.04, 0, 0.3, 0, mBlk, steer);
+    add(0.03, 0.06, 0.03, 0.03, 0.5, 0.02, mGry, steer);
+    add(0.04, 0.04, 0.03, 0, 0.96, -0.035, mHead, steer);
+
+    const fw = wheel(steer, 0, -0.096, -0.135);
+    add(0.018, 0.2, 0.03, 0.058, -0.02, -0.075, mBlk, steer);
+    add(0.018, 0.2, 0.03, -0.058, -0.02, -0.075, mBlk, steer);
+    cy(0.026, 0.09, 0, 0.01, -0.03, mGry, steer);
+
+    cy(0.011, 0.56, 0, 1.02, 0, mBlk, steer, 0, Math.PI / 2);
+    cy(0.017, 0.11, 0.265, 1.02, 0, mGry, steer, 0, Math.PI / 2);
+    cy(0.017, 0.11, -0.265, 1.02, 0, mGry, steer, 0, Math.PI / 2);
+    add(0.07, 0.03, 0.04, 0, 1.04, 0, mBlk, steer);
+    add(0.03, 0.02, 0.02, -0.14, 1.04, -0.02, mRed, steer);
+    add(0.01, 0.012, 0.07, 0.2, 1.01, -0.04, mBlk, steer);
+    add(0.01, 0.012, 0.07, -0.2, 1.01, -0.04, mBlk, steer);
+
+    const limb = (a, b, r, m = mBk) => {
+      const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 12).rotateX(Math.PI / 2), m);
+      o.position.copy(a).add(b).multiplyScalar(0.5);
+      o.lookAt(b);
+      o.castShadow = true;
+      rider.add(o);
+      const j = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), m);
+      j.position.copy(b);
+      rider.add(j);
+    };
+    const tor = add(0.38, 0.58, 0.22, 0, 1.22, 0.15, mBk, rider);
+    tor.rotation.x = -0.12;
+    add(0.34, 0.1, 0.2, 0, 0.96, 0.2, mBk, rider);
+    const hd = new THREE.Mesh(new THREE.SphereGeometry(0.14, 20, 16), mBk);
+    hd.scale.y = 1.05;
+    hd.position.set(0, 1.65, 0.12);
+    hd.castShadow = true;
+    rider.add(hd);
+    add(0.18, 0.07, 0.05, 0, 1.65, 0, mVis, rider);
+    for (const s of [-1, 1]) {
+      limb(V(s * 0.2, 1.46, 0.15), V(s * 0.3, 1.28, 0), 0.045);
+      limb(V(s * 0.3, 1.28, 0), V(s * 0.265, 1.19, -0.12), 0.04);
+      const gl = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), mBk);
+      gl.position.set(s * 0.265, 1.19, -0.12);
+      rider.add(gl);
+    }
+    limb(V(-0.09, 0.98, 0.2), V(-0.1, 0.56, 0.12), 0.075);
+    limb(V(-0.1, 0.56, 0.12), V(-0.04, 0.19, 0.02), 0.06);
+    limb(V(0.09, 0.98, 0.2), V(0.1, 0.56, 0.3), 0.075);
+    limb(V(0.1, 0.56, 0.3), V(0.04, 0.19, 0.32), 0.06);
+    add(0.085, 0.06, 0.24, -0.04, 0.2, 0, mBk, rider);
+    add(0.085, 0.06, 0.24, 0.04, 0.2, 0.31, mBk, rider);
+
+    g.add(body, rider);
+    return { g, body, steer, fw, w2, rider };
+  }
+
+  function makeWalker() {
+    const g = new THREE.Group();
+    const b = (w, h, d, x, y, z) => {
+      const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mBk);
+      o.position.set(x, y, z);
+      o.castShadow = true;
+      g.add(o);
+    };
+    b(0.15, 0.85, 0.17, -0.09, 0.43, 0);
+    b(0.15, 0.85, 0.17, 0.09, 0.43, 0);
+    b(0.4, 0.6, 0.22, 0, 1.15, 0);
+    b(0.11, 0.55, 0.12, -0.26, 1.12, 0);
+    b(0.11, 0.55, 0.12, 0.26, 1.12, 0);
+    const h = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 12), mBk);
+    h.position.y = 1.63;
+    g.add(h);
+    const v = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.07, 0.05), mVis);
+    v.position.set(0, 1.63, -0.12);
+    g.add(v);
+    return g;
+  }
+
+  const Sc = makeScooter(), sc = Sc.g, rider = Sc.rider;
+  rider.visible = false;
+  scene.add(sc);
+
+  const rideBtn = document.getElementById('ride');
+  const trkEl = document.getElementById('tricks');
+  const hud = document.getElementById('hud');
+  const msgEl = document.getElementById('msg');
+
+  rideBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    toggleRide();
+  });
+
+  trkEl.querySelectorAll('button').forEach((b) => {
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      b.classList.add('act');
+      setTimeout(() => b.classList.remove('act'), 150);
+      doKey(b.dataset.k);
+    });
+  });
+
+  let msgT;
+  function msg(t) {
+    msgEl.textContent = t;
+    msgEl.style.opacity = 1;
+    clearTimeout(msgT);
+    msgT = setTimeout(() => (msgEl.style.opacity = 0), 1500);
+  }
+
+  function toggleRide() {
+    if (!S.riding) {
+      if (Math.hypot(P.x - S.x, P.z - S.z) < 3.8) {
+        S.riding = true;
+        P.x = S.x;
+        P.z = S.z;
+        P.yaw = S.yaw;
+        S.v = 0;
+        S.absY = ground(S.x, S.z);
+        S.prevGnd = S.absY;
+        S.vy = 0;
+        S.air = false;
+        rider.visible = true;
+      }
+    } else if (!S.air) {
+      S.riding = false;
+      S.x = P.x;
+      S.z = P.z;
+      P.x -= Math.cos(S.yaw) * 1.3;
+      P.z += Math.sin(S.yaw) * 1.3;
+      pushOut();
+      rider.visible = false;
+      S.v = 0;
+    }
+  }
+
+  function doKey(k) {
+    if (!S.riding) return;
+    if (k === 'Space' && !S.air) {
+      S.vy = Math.max(S.vy, 6.4);
+      S.air = true;
+    } else if (S.air && !S.tr) {
+      S.tr = { KeyQ: 'spin', KeyF: 'flip', KeyC: 'whip' }[k] || null;
+   
