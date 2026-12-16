@@ -746,7 +746,7 @@
         <input id="chkGrass" type="checkbox" checked style="width:20px;height:20px;">
       </div>
       <div class="gopt">
-        <span>Объёмные облака и отражения</span>
+        <span>Объёмные облака</span>
         <input id="chkClouds" type="checkbox" checked style="width:20px;height:20px;">
       </div>
     </div>
@@ -835,12 +835,24 @@ document.addEventListener('DOMContentLoaded', () => {
     return;
   }
 
-  const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window || isIOS;
   if (isTouch) document.body.classList.add('touch');
 
-  // --- Рендерер ---
-  const R = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+  // --- Рендерер (совместимый с Android и iOS Safari) ---
+  let R;
+  try {
+    R = new THREE.WebGLRenderer({
+      antialias: !isIOS,
+      powerPreference: isIOS ? 'default' : 'high-performance',
+      stencil: false
+    });
+  } catch (e) {
+    R = new THREE.WebGLRenderer({ antialias: false });
+  }
+  const initDpr = isIOS ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2.0);
+  R.setPixelRatio(initDpr);
   R.shadowMap.enabled = true;
   R.shadowMap.type = THREE.PCFSoftShadowMap;
   R.toneMapping = THREE.ACESFilmicToneMapping;
@@ -848,6 +860,10 @@ document.addEventListener('DOMContentLoaded', () => {
   R.outputEncoding = THREE.sRGBEncoding;
   R.physicallyCorrectLights = false;
   document.body.appendChild(R.domElement);
+
+  R.domElement.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+  }, false);
 
   const scene = new THREE.Scene();
   const FOG = 0x8cc8ec;
@@ -863,30 +879,35 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
+  const maxAniso = Math.min(8, R.capabilities.getMaxAnisotropy ? R.capabilities.getMaxAnisotropy() : 4);
   function cv(w, h, f, rep) {
+    const scale = isTouch ? 0.5 : 1.0;
+    const cw = Math.max(64, Math.floor(w * scale));
+    const ch = Math.max(64, Math.floor(h * scale));
     const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    f(c.getContext('2d'), w, h);
+    c.width = cw;
+    c.height = ch;
+    f(c.getContext('2d'), cw, ch);
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 16;
+    t.anisotropy = maxAniso;
     if (rep) t.repeat.set(rep[0], rep[1]);
     return t;
   }
 
   function makeNormalMap(size, heightFn, strength = 1.0, rep = [1, 1]) {
+    const sz = isTouch ? Math.min(256, size) : size;
     const c = document.createElement('canvas');
-    c.width = c.height = size;
+    c.width = c.height = sz;
     const g = c.getContext('2d');
-    const im = g.createImageData(size, size);
-    const step = (Math.PI * 2) / size;
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
+    const im = g.createImageData(sz, sz);
+    const step = (Math.PI * 2) / sz;
+    for (let y = 0; y < sz; y++) {
+      for (let x = 0; x < sz; x++) {
         const dx = (heightFn((x + 1) * step, y * step) - heightFn((x - 1) * step, y * step)) * strength;
         const dy = (heightFn(x * step, (y + 1) * step) - heightFn(x * step, (y - 1) * step)) * strength;
         const len = Math.hypot(dx, dy, 1.0);
-        const i = (y * size + x) * 4;
+        const i = (y * sz + x) * 4;
         im.data[i] = 128 - (dx / len) * 127;
         im.data[i + 1] = 128 - (dy / len) * 127;
         im.data[i + 2] = (1.0 / len) * 127 + 128;
@@ -918,6 +939,7 @@ document.addEventListener('DOMContentLoaded', () => {
     depthWrite: false,
     fog: false,
     vertexShader: `
+      precision highp float;
       varying vec3 vWorldDir;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -926,6 +948,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     `,
     fragmentShader: `
+      precision highp float;
       uniform float uTime;
       uniform vec3 uSunDir;
       uniform vec3 uZenithColor;
@@ -953,7 +976,7 @@ document.addEventListener('DOMContentLoaded', () => {
         float v = 0.0;
         float amp = 0.5;
         mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 4; i++) {
           v += amp * noise(p);
           p = rot * p * 2.04 + vec2(1.7, 9.2);
           amp *= 0.5;
@@ -1000,21 +1023,23 @@ document.addEventListener('DOMContentLoaded', () => {
     `
   });
 
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(750, 48, 32), skyMat);
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(750, 36, 24), skyMat);
   scene.add(sky);
 
-  try {
-    const pmrem = new THREE.PMREMGenerator(R);
-    const envScene = new THREE.Scene();
-    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), skyMat));
-    scene.environment = pmrem.fromScene(envScene).texture;
-    pmrem.dispose();
-  } catch (e) {}
+  if (!isTouch) {
+    try {
+      const pmrem = new THREE.PMREMGenerator(R);
+      const envScene = new THREE.Scene();
+      envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 16, 12), skyMat));
+      scene.environment = pmrem.fromScene(envScene).texture;
+      pmrem.dispose();
+    } catch (e) {}
+  }
 
   const sunSprite = new THREE.Sprite(
     new THREE.SpriteMaterial({
       map: cv(128, 128, (g, w, h) => {
-        const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+        const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
         r.addColorStop(0, 'rgba(255,252,235,1)');
         r.addColorStop(0.16, 'rgba(255,235,180,0.85)');
         r.addColorStop(0.45, 'rgba(255,205,120,0.22)');
@@ -1030,13 +1055,13 @@ document.addEventListener('DOMContentLoaded', () => {
   sunSprite.scale.set(220, 220, 1);
   scene.add(sunSprite);
 
-  scene.add(new THREE.HemisphereLight(0x98cef7, 0x7d6238, 0.78));
-  const sun = new THREE.DirectionalLight(0xffedd0, 1.38);
+  scene.add(new THREE.HemisphereLight(0x98cef7, 0x7d6238, 0.85));
+  const sun = new THREE.DirectionalLight(0xffedd0, 1.32);
   sun.castShadow = true;
-  const shadowSz = isTouch ? 2048 : 4096;
+  const shadowSz = isIOS ? 1024 : isTouch ? 1536 : 3072;
   sun.shadow.mapSize.set(shadowSz, shadowSz);
-  Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 10, far: 360 });
-  sun.shadow.bias = -0.00035;
+  Object.assign(sun.shadow.camera, { left: -85, right: 85, top: 85, bottom: -85, near: 10, far: 340 });
+  sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
 
@@ -1061,7 +1086,8 @@ document.addEventListener('DOMContentLoaded', () => {
     return Math.max(-5.0, h);
   }
 
-  const tg = new THREE.PlaneGeometry(460, 460, 360, 360);
+  const tSegs = isIOS ? 200 : isTouch ? 260 : 340;
+  const tg = new THREE.PlaneGeometry(460, 460, tSegs, tSegs);
   tg.rotateX(-Math.PI / 2);
   const pp = tg.attributes.position;
   const col = new Float32Array(pp.count * 3);
@@ -1077,24 +1103,25 @@ document.addEventListener('DOMContentLoaded', () => {
   tg.setAttribute('color', new THREE.BufferAttribute(col, 3));
   tg.computeVertexNormals();
 
-  const detailTex = cv(1024, 1024, (g, w, h) => {
+  const detailTex = cv(512, 512, (g, w, h) => {
     g.fillStyle = '#e6e6e6';
     g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 65000; i++) {
+    const count = Math.floor(w * h * 0.06);
+    for (let i = 0; i < count; i++) {
       const v = 148 + ((Math.random() * 102) | 0);
       g.fillStyle = `rgb(${v},${v},${v})`;
       g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
     }
-    for (let i = 0; i < 1600; i++) {
+    for (let i = 0; i < 400; i++) {
       g.fillStyle = 'rgba(88,78,58,0.22)';
       g.beginPath();
-      g.arc(Math.random() * w, Math.random() * h, rnd(1.5, 4.5), 0, 6.283);
+      g.arc(Math.random() * w, Math.random() * h, rnd(1.5, 4.0), 0, 6.283);
       g.fill();
     }
   }, [160, 160]);
 
   const terrainNormal = makeNormalMap(
-    512,
+    256,
     (x, y) => Math.sin(x * 6 + Math.sin(y * 4) * 1.5) * 0.5 + Math.cos(y * 14 + x * 9) * 0.3 + Math.sin((x - y) * 24) * 0.2,
     1.1,
     [140, 140]
@@ -1124,7 +1151,8 @@ document.addEventListener('DOMContentLoaded', () => {
     uFogDensity: { value: 0.00145 }
   };
 
-  const wg = new THREE.PlaneGeometry(720, 720, 320, 320).rotateX(-Math.PI / 2);
+  const wSegs = isIOS ? 160 : isTouch ? 220 : 300;
+  const wg = new THREE.PlaneGeometry(720, 720, wSegs, wSegs).rotateX(-Math.PI / 2);
   const wp = wg.attributes.position;
   const depthAttr = new Float32Array(wp.count);
   for (let i = 0; i < wp.count; i++) {
@@ -1136,6 +1164,7 @@ document.addEventListener('DOMContentLoaded', () => {
     uniforms: waterUniforms,
     transparent: true,
     vertexShader: `
+      precision highp float;
       attribute float aDepth;
       uniform float uTime;
       varying float vDepth;
@@ -1164,6 +1193,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     `,
     fragmentShader: `
+      precision highp float;
       uniform float uTime;
       uniform vec3 uSunDir;
       uniform vec3 uDeepColor;
@@ -1206,7 +1236,7 @@ document.addEventListener('DOMContentLoaded', () => {
         vec3 col = mix(baseCol, uSkyColor, clamp(fresnel * 0.90, 0.0, 0.92));
 
         vec3 H = normalize(uSunDir + V);
-        float spec = pow(max(dot(N, H), 0.0), 320.0) * 3.1;
+        float spec = pow(max(dot(N, H), 0.0), 260.0) * 2.8;
         float specSoft = pow(max(dot(N, H), 0.0), 42.0) * 0.32;
         col += uSunColor * (spec + specSoft);
 
@@ -1243,7 +1273,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const concreteTex = cv(512, 512, (g, w, h) => {
     g.fillStyle = '#9298a0';
     g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 20000; i++) {
+    const cnt = Math.floor(w * h * 0.05);
+    for (let i = 0; i < cnt; i++) {
       const v = 120 + ((Math.random() * 55) | 0);
       g.fillStyle = `rgb(${v},${v},${v})`;
       g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
@@ -1369,11 +1400,12 @@ document.addEventListener('DOMContentLoaded', () => {
     g.clearRect(0, 0, w, h);
     g.lineCap = 'round';
     g.lineJoin = 'round';
+    const sc = w / 256;
     for (let i = 0; i < 48; i++) {
-      const x = rnd(8, w - 8);
-      const l = rnd(85, h - 10);
-      const b = rnd(-34, 34);
-      const wBase = rnd(2.8, 5.2);
+      const x = rnd(8 * sc, w - 8 * sc);
+      const l = rnd(85 * sc, h - 10 * sc);
+      const b = rnd(-34 * sc, 34 * sc);
+      const wBase = rnd(2.8 * sc, 5.2 * sc);
       const q = g.createLinearGradient(0, h, 0, h - l);
       q.addColorStop(0.0, '#133309');
       q.addColorStop(0.35, '#2f7018');
@@ -1471,7 +1503,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let maxGrassCount = 0;
   {
     const gp = new THREE.PlaneGeometry(1.5, 0.68, 1, 1).translate(0, 0.31, 0);
-    const GN = isTouch ? 130000 : 250000;
+    const GN = isIOS ? 65000 : isTouch ? 110000 : 240000;
     const dm = new THREE.Object3D();
     const angles = [0, Math.PI / 3, (2 * Math.PI) / 3];
     const gms = angles.map((ang) => new THREE.InstancedMesh(gp.clone().rotateY(ang), gm, GN));
@@ -1509,7 +1541,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    for (let k = 0; k < 14000 && n < GN; k++) {
+    for (let k = 0; k < 10000 && n < GN; k++) {
       const x = rnd(-28, 22);
       const z = rnd(-20, 24);
       if (isExcludedFromGrass(x, z)) continue;
@@ -1564,7 +1596,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const L = (w / 2 - 6) * (1 - i / 88) * (0.45 + 0.55 * Math.min(1, i / 9));
       for (const s of [-1, 1]) {
         g.strokeStyle = ['#3a9628', '#29751d', '#48a630'][(Math.random() * 3) | 0];
-        g.lineWidth = 7;
+        g.lineWidth = Math.max(3, w / 36);
         g.beginPath();
         g.moveTo(w / 2, y);
         g.lineTo(w / 2 + s * L, y - L * 0.95);
@@ -1572,7 +1604,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
     g.strokeStyle = '#235916';
-    g.lineWidth = 5;
+    g.lineWidth = Math.max(2, w / 50);
     g.beginPath();
     g.moveTo(w / 2, h);
     g.lineTo(w / 2, 0);
@@ -1660,14 +1692,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const stoneTex = cv(512, 512, (g, w, h) => {
     g.fillStyle = '#f3eee4';
     g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 16000; i++) {
+    const cnt = Math.floor(w * h * 0.04);
+    for (let i = 0; i < cnt; i++) {
       const v = 224 + ((Math.random() * 26) | 0);
       g.fillStyle = `rgb(${v},${v - 3},${v - 9})`;
       g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
     }
     g.strokeStyle = 'rgba(130, 122, 108, 0.25)';
     g.lineWidth = 2;
-    for (let y = 0; y < h; y += 64) {
+    for (let y = 0; y < h; y += Math.max(16, h / 8)) {
       g.beginPath();
       g.moveTo(0, y);
       g.lineTo(w, y);
@@ -1712,14 +1745,17 @@ document.addEventListener('DOMContentLoaded', () => {
   const plazaPatternTex = cv(512, 512, (g, w, h) => {
     g.fillStyle = '#f3eee4';
     g.fillRect(0, 0, w, h);
+    const sc = w / 512;
     g.strokeStyle = '#b95c5c';
-    g.lineWidth = 18;
+    g.lineWidth = Math.max(4, 18 * sc);
     for (let pad = 28; pad <= 200; pad += 48) {
-      g.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
+      const p = pad * sc;
+      g.strokeRect(p, p, w - p * 2, h - p * 2);
     }
     g.strokeStyle = 'rgba(130, 118, 104, 0.24)';
-    g.lineWidth = 2;
-    for (let i = 0; i <= w; i += 64) {
+    g.lineWidth = Math.max(1, 2 * sc);
+    const step = Math.max(16, 64 * sc);
+    for (let i = 0; i <= w; i += step) {
       g.beginPath(); g.moveTo(i, 0); g.lineTo(i, h); g.stroke();
       g.beginPath(); g.moveTo(0, i); g.lineTo(w, i); g.stroke();
     }
@@ -1751,12 +1787,11 @@ document.addEventListener('DOMContentLoaded', () => {
   scene.add(upperDeck);
   skateSurfaces.push({ x0: -8.8, x1: 9.8, z0: -9.0, z1: 6.2, h: () => FY });
 
-  // Две широкие лестницы на верхний подиум (спереди у входа и слева с нижней площади)
+  // Две широкие лестницы на верхний подиум
   for (let st = 0; st < 6; st++) {
     const stepH = (FY - LOWER_Y) / 6;
     const sy = LOWER_Y + (st + 0.5) * stepH;
 
-    // Передняя лестница (ведёт прямо к воротам храма)
     const fz = 7.4 - st * 0.22;
     const fStep = new THREE.Mesh(new THREE.BoxGeometry(3.4, stepH, 0.26), creamStone);
     fStep.position.set(1.6, sy, fz);
@@ -1764,7 +1799,6 @@ document.addEventListener('DOMContentLoaded', () => {
     scene.add(fStep);
     skateSurfaces.push({ x0: -0.1, x1: 3.3, z0: fz - 0.15, z1: fz + 0.15, h: () => LOWER_Y + (st + 1) * stepH });
 
-    // Левая лестница (с нижней площади на верхнюю террасу)
     const lx = -9.9 + st * 0.22;
     const lStep = new THREE.Mesh(new THREE.BoxGeometry(0.26, stepH, 3.2), creamStone);
     lStep.position.set(lx, sy, 0.6);
@@ -1986,7 +2020,6 @@ document.addEventListener('DOMContentLoaded', () => {
   leftWall.position.set(buildingCenterX - halfW, FY, buildingCenterZ);
   scene.add(leftWall);
 
-  // Точная коллизия 4 стен храма с открытым дверным проёмом 3.1м спереди
   const wThick = 0.56;
   const halfSpan = BW / 2;
   const sidePierW = (BW - 3.1) / 2;
@@ -1998,16 +2031,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const doorCollisionBox = [buildingCenterX - 1.55, buildingCenterX + 1.55, buildingCenterZ + halfSpan - wThick, buildingCenterZ + halfSpan];
   boxes.push(doorCollisionBox);
 
-  // Интерьер внутри храма
   const interiorFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(BW - 1.1, BW - 1.1).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({
-      map: cv(256, 256, (g) => {
+      map: cv(256, 256, (g, w, h) => {
         g.fillStyle = '#efe8d8';
-        g.fillRect(0, 0, 256, 256);
+        g.fillRect(0, 0, w, h);
         g.fillStyle = '#c5b89e';
-        g.fillRect(0, 0, 128, 128);
-        g.fillRect(128, 128, 128, 128);
+        g.fillRect(0, 0, w / 2, h / 2);
+        g.fillRect(w / 2, h / 2, w / 2, h / 2);
       }, [6, 6]),
       roughness: 0.45
     })
@@ -2201,7 +2233,7 @@ document.addEventListener('DOMContentLoaded', () => {
       fender: 'stock'
     },
     gfx: {
-      quality: 'ultra',
+      quality: isIOS ? 'med' : 'high',
       fog: true,
       shadows: true,
       grass: true,
@@ -2689,14 +2721,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const mFen = new THREE.MeshStandardMaterial({ color: 0x16171a, roughness: 0.35, metalness: 0.6, side: THREE.DoubleSide });
 
   const deckTextures = {
-    stock: cv(512, 128, (g) => {
+    stock: cv(512, 128, (g, w, h) => {
+      const sc = w / 512;
       g.fillStyle = '#5c6066';
-      g.fillRect(0, 0, 512, 128);
-      for (let i = 0; i < 900; i++) {
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 450; i++) {
         g.fillStyle = Math.random() < 0.5 ? '#52565c' : '#676b72';
-        g.fillRect(Math.random() * 512, Math.random() * 128, 2, 2);
+        g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
       }
-      const cx = 152, cy = 64, r = 28;
+      const cx = 152 * sc, cy = 64 * sc, r = 28 * sc;
       g.save();
       g.beginPath();
       g.arc(cx, cy, r, 0, Math.PI * 2);
@@ -2705,76 +2738,80 @@ document.addEventListener('DOMContentLoaded', () => {
       g.clip();
       g.fillStyle = '#5c6066';
       g.beginPath();
-      g.moveTo(cx - 19, cy + 16);
-      g.lineTo(cx - 10, cy - 14);
-      g.lineTo(cx - 4, cy - 14);
-      g.lineTo(cx - 13, cy + 16);
+      g.moveTo(cx - 19 * sc, cy + 16 * sc);
+      g.lineTo(cx - 10 * sc, cy - 14 * sc);
+      g.lineTo(cx - 4 * sc, cy - 14 * sc);
+      g.lineTo(cx - 13 * sc, cy + 16 * sc);
       g.closePath();
       g.fill();
       g.beginPath();
-      g.moveTo(cx - 5, cy + 16);
-      g.lineTo(cx + 1, cy - 14);
-      g.lineTo(cx + 7, cy - 14);
-      g.lineTo(cx + 1, cy + 16);
+      g.moveTo(cx - 5 * sc, cy + 16 * sc);
+      g.lineTo(cx + 1 * sc, cy - 14 * sc);
+      g.lineTo(cx + 7 * sc, cy - 14 * sc);
+      g.lineTo(cx + 1 * sc, cy + 16 * sc);
       g.closePath();
       g.fill();
       g.beginPath();
-      g.moveTo(cx + 9, cy + 16);
-      g.lineTo(cx + 9, cy - 14);
-      g.lineTo(cx + 15, cy - 14);
-      g.lineTo(cx + 19, cy + 16);
+      g.moveTo(cx + 9 * sc, cy + 16 * sc);
+      g.lineTo(cx + 9 * sc, cy - 14 * sc);
+      g.lineTo(cx + 15 * sc, cy - 14 * sc);
+      g.lineTo(cx + 19 * sc, cy + 16 * sc);
       g.closePath();
       g.fill();
       g.restore();
 
       g.textAlign = 'left';
       g.fillStyle = '#f2f4f7';
-      g.font = '800 34px system-ui, sans-serif';
-      g.fillText('SCOOTER', 190, 76);
+      g.font = `800 ${Math.round(34 * sc)}px system-ui, sans-serif`;
+      g.fillText('SCOOTER', 190 * sc, 76 * sc);
     }),
-    carbon: cv(512, 128, (g) => {
+    carbon: cv(512, 128, (g, w, h) => {
+      const sc = w / 512;
       g.fillStyle = '#181a1f';
-      g.fillRect(0, 0, 512, 128);
+      g.fillRect(0, 0, w, h);
       g.fillStyle = '#262930';
-      for (let y = 0; y < 128; y += 8) {
-        for (let x = 0; x < 512; x += 8) {
-          if (((x + y) / 8) % 2 === 0) g.fillRect(x, y, 4, 4);
+      const step = Math.max(4, Math.round(8 * sc));
+      for (let y = 0; y < h; y += step) {
+        for (let x = 0; x < w; x += step) {
+          if (((x + y) / step) % 2 === 0) g.fillRect(x, y, step / 2, step / 2);
         }
       }
       g.fillStyle = '#00e5ff';
-      g.fillRect(0, 12, 512, 6);
-      g.fillRect(0, 110, 512, 6);
+      g.fillRect(0, 12 * sc, w, 6 * sc);
+      g.fillRect(0, 110 * sc, w, 6 * sc);
       g.fillStyle = '#fff';
-      g.font = 'bold 42px sans-serif';
+      g.font = `bold ${Math.round(42 * sc)}px sans-serif`;
       g.textAlign = 'center';
-      g.fillText('CARBON PRO', 256, 78);
+      g.fillText('CARBON PRO', w / 2, 78 * sc);
     }),
-    neon: cv(512, 128, (g) => {
+    neon: cv(512, 128, (g, w, h) => {
+      const sc = w / 512;
       g.fillStyle = '#120b24';
-      g.fillRect(0, 0, 512, 128);
-      const gr = g.createLinearGradient(0, 0, 512, 0);
+      g.fillRect(0, 0, w, h);
+      const gr = g.createLinearGradient(0, 0, w, 0);
       gr.addColorStop(0, '#ff2ad4');
       gr.addColorStop(0.5, '#00e5ff');
       gr.addColorStop(1, '#4cff38');
       g.fillStyle = gr;
-      g.fillRect(16, 16, 480, 14);
-      g.fillRect(16, 98, 480, 14);
+      g.fillRect(16 * sc, 16 * sc, w - 32 * sc, 14 * sc);
+      g.fillRect(16 * sc, 98 * sc, w - 32 * sc, 14 * sc);
       g.fillStyle = '#fff';
-      g.font = 'bold 44px sans-serif';
+      g.font = `bold ${Math.round(44 * sc)}px sans-serif`;
       g.textAlign = 'center';
-      g.fillText('NEON DRIFT', 256, 80);
+      g.fillText('NEON DRIFT', w / 2, 80 * sc);
     }),
-    fire: cv(512, 128, (g) => {
-      const gr = g.createLinearGradient(0, 0, 512, 0);
+    fire: cv(512, 128, (g, w, h) => {
+      const sc = w / 512;
+      const gr = g.createLinearGradient(0, 0, w, 0);
       gr.addColorStop(0, '#ff1e00');
       gr.addColorStop(0.5, '#ff8800');
       gr.addColorStop(1, '#ffe600');
       g.fillStyle = gr;
-      g.fillRect(0, 0, 512, 128);
+      g.fillRect(0, 0, w, h);
       g.fillStyle = '#1a0800';
-      g.font = 'bold 46px sans-serif';
+      g.font = `bold ${Math.round(46 * sc)}px sans-serif`;
       g.textAlign = 'center';
-      g.fillText('FIRE EDITION', 256, 80);
+      g.fillText('FIRE EDITION', w / 2, 80 * sc);
     })
   };
 
@@ -2785,7 +2822,7 @@ document.addEventListener('DOMContentLoaded', () => {
     g.lineWidth = 4;
     g.fillStyle = '#111215';
     g.fillRect(w * 0.47, 0, w * 0.06, h);
-    for (let y = 0; y < h; y += 22) {
+    for (let y = 0; y < h; y += Math.max(12, h / 12)) {
       g.beginPath();
       g.moveTo(w * 0.44, y);
       g.quadraticCurveTo(w * 0.25, y + 6, w * 0.10, y + 15);
@@ -2947,7 +2984,7 @@ document.addEventListener('DOMContentLoaded', () => {
     spoilerGrp.visible = false;
     body.add(spoilerGrp);
 
-    // Два бугеля: 1 = Мини-бугель, 2 = STU Pro Вилли-бар с зубцами
+    // Два бугеля
     const bugelGrp = new THREE.Group();
     const bugelSmall = new THREE.Group();
     cy(0.011, 0.22, 0.064, 0.21, 0.48, mGry, bugelSmall, 0.72, 0);
@@ -2977,9 +3014,9 @@ document.addEventListener('DOMContentLoaded', () => {
           g.fillStyle = '#141518';
           g.fillRect(0, 0, w, h);
           g.fillStyle = '#cfd6de';
-          g.font = 'bold 28px sans-serif';
+          g.font = `bold ${Math.round(h * 0.58)}px sans-serif`;
           g.textAlign = 'center';
-          g.fillText('STU', w / 2, 34);
+          g.fillText('STU', w / 2, h * 0.72);
         })
       })
     );
@@ -2989,7 +3026,7 @@ document.addEventListener('DOMContentLoaded', () => {
     bugelGrp.visible = false;
     body.add(bugelGrp);
 
-    // Подножка с пружиной слева под декой
+    // Подножка с пружиной
     add(0.016, 0.026, 0.044, -0.091, 0.132, -0.24, mBlk, body);
     bolt(-0.10, 0.132, -0.254);
     bolt(-0.10, 0.132, -0.226);
@@ -3007,7 +3044,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const standFoot = add(0.028, 0.008, 0.024, -0.003, -0.136, 0, mBlk, standGrp);
     standFoot.rotation.z = 0.46;
 
-    // Складной узел и наклонная шейка к рулевому стакану
+    // Складной узел и наклонная шейка
     add(0.094, 0.010, 0.105, 0, 0.156, -0.295, mBlk, body);
     const foldShape = new THREE.Shape();
     foldShape.moveTo(-0.048, 0);
@@ -3627,7 +3664,6 @@ document.addEventListener('DOMContentLoaded', () => {
       S.lowBatWarned = false;
     }
 
-    // Стоковый M-Scooter на 3 передаче едет ровно 19 км/ч (8.445 м/с * 2.25 = 19.0 км/ч)
     const powerMult = mItem.mult * (cItem.mult || 1.0) * (bItem.boost || 1.0) * gearCfg.spdMult * ecoFactor * surfaceSpeedMult;
     const accelMult = (mItem.accel || 1.0) * (cItem.accel || 1.0) * (bItem.boost || 1.0) * gearCfg.accelMult * ecoFactor;
     const stuntMult = cItem.stunt || 1.0;
@@ -4240,20 +4276,22 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function applyGraphics() {
-    const q = SAVE.gfx.quality || 'ultra';
+    const q = SAVE.gfx.quality || (isIOS ? 'med' : 'high');
     const dpr = window.devicePixelRatio || 1;
-    const pr = isTouch
-      ? Math.min(dpr, q === 'ultra' ? 2.4 : q === 'high' ? 1.85 : q === 'med' ? 1.35 : 1.0)
+    const pr = isIOS
+      ? Math.min(dpr, q === 'ultra' ? 1.8 : q === 'high' ? 1.5 : q === 'med' ? 1.25 : 1.0)
+      : isTouch
+      ? Math.min(dpr, q === 'ultra' ? 2.2 : q === 'high' ? 1.75 : q === 'med' ? 1.35 : 1.0)
       : q === 'low' ? 1 : q === 'med' ? Math.min(dpr, 1.5) : q === 'high' ? Math.min(dpr, 2.2) : Math.min(dpr, 3.0);
     R.setPixelRatio(pr);
 
     const isUltra = q === 'ultra';
     const isHigh = q === 'high' || isUltra;
-    terrainMat.normalScale.set(isUltra ? 0.72 : isHigh ? 0.52 : 0, isUltra ? 0.72 : isHigh ? 0.52 : 0);
-    concreteMat.normalScale.set(isHigh ? 0.38 : 0, isHigh ? 0.38 : 0);
-    barkMat.normalScale.set(isHigh ? 0.65 : 0, isHigh ? 0.65 : 0);
-    creamStone.normalScale.set(isHigh ? 0.32 : 0, isHigh ? 0.32 : 0);
-    cobaltBlue.normalScale.set(isHigh ? 0.28 : 0, isHigh ? 0.28 : 0);
+    terrainMat.normalScale.set(isUltra ? 0.72 : isHigh ? 0.52 : 0.01, isUltra ? 0.72 : isHigh ? 0.52 : 0.01);
+    concreteMat.normalScale.set(isHigh ? 0.38 : 0.01, isHigh ? 0.38 : 0.01);
+    barkMat.normalScale.set(isHigh ? 0.65 : 0.01, isHigh ? 0.65 : 0.01);
+    creamStone.normalScale.set(isHigh ? 0.32 : 0.01, isHigh ? 0.32 : 0.01);
+    cobaltBlue.normalScale.set(isHigh ? 0.28 : 0.01, isHigh ? 0.28 : 0.01);
     R.toneMappingExposure = isUltra ? 0.96 : 0.92;
 
     const fogOn = SAVE.gfx.fog !== false;
@@ -4262,28 +4300,10 @@ document.addEventListener('DOMContentLoaded', () => {
     waterUniforms.uFogDensity.value = fogDens;
 
     const shOn = !!SAVE.gfx.shadows;
-    if (R.shadowMap.enabled !== shOn) {
-      R.shadowMap.enabled = shOn;
-      sun.castShadow = shOn;
-      scene.traverse((obj) => {
-        if (obj.isMesh && obj.material) {
-          if (Array.isArray(obj.material)) obj.material.forEach((m) => (m.needsUpdate = true));
-          else obj.material.needsUpdate = true;
-        }
-      });
-    } else {
-      sun.castShadow = shOn;
-    }
-
-    const sMap = q === 'low' ? 1024 : q === 'med' ? 2048 : isTouch ? (isUltra ? 3072 : 2048) : 4096;
-    if (sun.shadow.mapSize.width !== sMap) {
-      sun.shadow.mapSize.set(sMap, sMap);
-      if (sun.shadow.map) {
-        sun.shadow.map.dispose();
-        sun.shadow.map = null;
-      }
-    }
+    sun.castShadow = shOn;
+    R.shadowMap.enabled = shOn;
     R.shadowMap.needsUpdate = true;
+
     const grassRatio = !SAVE.gfx.grass ? 0 : q === 'low' ? 0.35 : q === 'med' ? 0.65 : q === 'high' ? 0.88 : 1.0;
     gMaxDist.value = q === 'low' ? 56.0 : q === 'med' ? 78.0 : q === 'high' ? 102.0 : 128.0;
     grassMeshes.forEach((m) => {
